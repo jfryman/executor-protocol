@@ -1,0 +1,28 @@
+# Examples
+
+Each file is one story: the request, the decision and the audit records, one per line, in the order they happened.
+The audit records (the lines with `phase`) form the chain. Names, digests of output and signatures are placeholders;
+command digests and the chain are real.
+
+| `valid/` | Shows |
+|---|---|
+| `normal-run` | An autonomous agent, an approval with a `basis`, a precondition, all four phases |
+| `denied` | The ticket does not cover the class. One `finished` record |
+| `deferred` | No approval yet. One `finished` record |
+| `crash-after-intent`, `-issued`, `-started` | The log as a crash leaves it. A crash after `finished` leaves `normal-run` |
+| `crash-recovered` | The third one after the executor restarted and revoked the credential. What the command did is `unknown` |
+| `crash-reconciled` | The same, after the target was checked: a `reconciled` record says the change went in |
+| `precondition-failed` | Allowed, but the check said no, so nothing ran |
+| `one-way` | Deferred first; then a person approves and it runs. A static credential |
+| `directed-agent` | Acting for a person on that person's own app, with the executor switched on |
+| `unknown-kind-newer-version` | A record from a later version. Kept and flagged |
+
+Each file in `invalid/` is a valid story with one thing wrong. [`expected.json`](expected.json) says which errors each
+must give, so a file that fails for another reason fails CI too.
+
+```sh
+pip install jsonschema
+python3 tools/check_examples.py                             # all files against expected.json
+python3 tools/verify_chain.py examples/valid/*.jsonl        # the chain only, no dependencies
+python3 tools/make_examples.py                              # write the files again after a change
+```

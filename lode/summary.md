@@ -5,12 +5,16 @@ not-owns: decision core proofs -> their formal model repositories; executor impl
 
 # Executor Protocol summary
 
-Executor Protocol is a public, language-neutral v0 draft describing JSON Lines requests, decisions, and append-only audit records for a client, a decision core, and an executor. `SPEC.md` is the canonical document and currently specifies protocol version 0.1; no implementation or production deployment is part of this repository. The initial draft was published on 2026-12-19 with generic examples, explicit proof boundaries, and unresolved questions about signatures, command templates, replay handling, and approval scope.
+Executor Protocol is a public, language-neutral v0 draft describing JSON Lines requests, decisions, and append-only audit records for a client, a decision core, and an executor. `SPEC.md` is the canonical document and specifies protocol version 0.2 (draft); no implementation or production deployment is part of this repository.
 
 ## Current state
 
-- Draft protocol: request, stop, decision, and audit message formats.
+- Messages: request, stop, decision, and an audit record per phase, each with a JSON Schema.
+- Approvals: one operation, used once, by a person who showed presence. Policy approvers and multi-step plans are reserved, not designed.
+- One-way doors: a class policy does not declare reversible always needs a fresh approval from a person.
+- Agents: directed (for a person) or autonomous (as itself), each with an owner. An agent is never an approver.
+- Audit: phases intent, issued, started, finished; a crash after the start is `unknown` until a reconciled record; hash chain over the lines as written.
 - Trace correlation: W3C trace and span identifiers.
-- Decision behavior: ordered allow, deny, and defer rules, including terminal stop behavior.
-- Audit behavior: records for every request, stable-storage writes around execution, and hash chaining.
-- No implementation, release, signature scheme, or interoperability test suite exists yet.
+- Checked in CI: schemas, cross-record rules, and the chain, on valid and invalid examples.
+- The proved theorems are about the 0.1 decision rules. Nothing 0.2 adds is proved.
+- No release, signature scheme, or interoperability test suite exists yet. Open questions are in one list at the end of `SPEC.md`.

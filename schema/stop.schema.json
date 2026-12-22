@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:executor-protocol:stop",
+  "title": "Stop request",
+  "type": "object",
+  "required": [
+    "spec_version",
+    "type",
+    "request_id",
+    "trace_id",
+    "reason",
+    "by"
+  ],
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "pattern": "^0\\.([2-9]|[1-9][0-9]+)$"
+    },
+    "type": {
+      "const": "stop"
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "by": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}
