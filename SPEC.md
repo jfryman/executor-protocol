@@ -46,7 +46,20 @@ A request without a well-formed `trace_id` is unreadable.
 ## Policy
 Policy is the decision core's configuration. A request cannot set or claim any of it. It holds:
 - for each command class: plain or elevated, and `reversible` or `one_way`;
-- for each target: its owner, and whether the owner has switched the executor on for it.
+- for each target: its owner, and whether the owner has switched the executor on for it;
+- who owns the platform;
+- later, for each target: how many approvals it needs, and whether the person behind a request may approve it. In 0.2
+  that is one, and yes.
+
+A core that finds a setting it does not know does not start.
+
+### Owners
+The owner of a target is a person (`human:x`), a group (`group:y`) or an autonomous agent (`agent:z`). A target with
+two owners has a group as its owner, for example a household. A target with no recorded owner belongs to the
+platform's owner, who is a person or a group.
+
+**The owner approves.** For a group, any one member does. An agent cannot approve, so for a target that an agent owns,
+the person answerable for that agent does.
 
 ### One-way doors
 - A class that policy does not declare is `one_way`.
@@ -61,20 +74,24 @@ Policy is the decision core's configuration. A request cannot set or claim any o
 | `one_way` | The class is `one_way`, whoever owns the target |
 | `opt_in` | Neither of the above; the owner has switched the executor on for this target |
 
-A subject's own lane is what is owned by the person a directed agent acts for, by the autonomous agent itself, or by
-the person whose tool it is.
+| Subject | Its own lane is what is owned by |
+|---|---|
+| Directed agent | the person it acts for, and that person's groups |
+| Autonomous agent | the agent itself, and nothing else. Its owner's things are outside |
+| A person's tool | that person, and their groups |
 
 Switching on takes away direct write access to that target; otherwise the executor can be walked around. Switching
-off is a command like any other, and it needs an approval from the owner, never from an agent.
+off is a command like any other, and it always needs an approval.
 
 ## Request (client -> executor -> decision core)
 ```json
 {"spec_version":"0.2","type":"action","request_id":"01JFK2…","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7",
- "ticket":{"run_id":"r-7c1e","subject":"agent:alpha","subject_kind":"autonomous","owner":"human:jo","scope":["plan.apply"],
+ "ticket":{"run_id":"r-7c1e","subject":"agent:alpha","subject_kind":"autonomous","owner":"human:jo","on_behalf_of":null,"scope":["plan.apply"],
            "not_before":1797690000,"expires":1797693600,"issuer":"issuer-1","signature":"…"},
  "command":{"class":"plan.apply","argv":["tool","apply","--plan","p-123"],"target":"env/staging",
             "preconditions":[{"check":"backup.verified","expect":true}],"canon":"v1","digest":"sha256:…"},
- "approvals":[{"approval_id":"a-51","approver":{"kind":"human","id":"human:jo"},"presence":"passkey",
+ "approvals":[{"approval_id":"a-51","approver":{"kind":"human","id":"human:jo","member_of":"group:ops"},"presence":"passkey",
+               "granted_to":"agent:alpha",
                "covers":{"kind":"operation","canon":"v1","digest":"sha256:…"},
                "approved_at":1797689990,"expires":1797691800,"issuer":"issuer-1","signature":"…"}]}
 ```
@@ -85,22 +102,32 @@ off is a command like any other, and it needs an approval from the owner, never 
 | `ticket` | A short-lived grant for one run: who (`subject`), for whom (`on_behalf_of`), what classes (`scope`), until when. Signed by an issuer. "My ticket was signed by issuer-1" is the attestation |
 | `command.class` | The policy class |
 | `command.digest` | Hash of `class`, `argv`, `target` and `preconditions` (see [Command digest](#command-digest)). Approvals name this digest, so an approval cannot be moved to another command |
-| `approvals` | Zero or more signed statements that an approver allows the command with that digest, once, until a time |
+| `approvals` | Zero or more signed statements that an approver allows this agent the command with that digest, once, until a time |
 
 ### Agents
 | | Directed | Autonomous |
 |---|---|---|
 | Acts as | a person, on their behalf | itself |
-| `on_behalf_of` | that person, always | whoever asked, if anyone did |
+| `on_behalf_of` | that person, always | the person who asked, or `null` if nobody did, for example on a schedule |
+| Person behind the request | `on_behalf_of` | `on_behalf_of`, or `owner` when it is `null` |
 | May do | at most what that person may do | what its own role allows |
 
-The issuer sets these fields in the ticket. The agent never does. One person's agent gets nothing of another person's
-unless that person grants it.
+The issuer sets these fields in the ticket. The agent never does. `on_behalf_of` is always a person: when one agent asks
+another, it is the person the first one was working for. For a person's own tool, the person behind the request is
+`subject`.
+
+One person's agent gets nothing of another person's unless that person grants it. What a group owns is in the lane of
+each member.
 
 | New in `ticket` | Meaning | Without it |
 |---|---|---|
 | `subject_kind` | `directed` or `autonomous`. Required when `subject` is an agent | An agent acting for nobody and one whose `on_behalf_of` was lost look the same, so neither can be refused |
-| `owner` | The person answerable for the agent. Required when `subject` is an agent | An autonomous agent does harm and the record names nobody to call |
+| `on_behalf_of` | Now required when `subject` is an agent, and never an agent itself | Someone asks an autonomous agent for a change and then approves it, and nobody can tell it was their own request |
+| `owner` | The person answerable for the agent, never a group. Required when `subject` is an agent | An autonomous agent does harm and the record names nobody to call |
+| `groups` (optional) | Groups of the person a directed agent acts for, or of the person whose tool it is. An autonomous agent's ticket has none | The core cannot tell a group's target from a stranger's without asking a directory, and it makes no calls |
+
+The issuer may leave out groups that do not matter for the run, to stay within the size limit. A missing group only
+makes the lane smaller.
 
 ### Approvals
 An approval covers one operation and is used once. Applying one saved plan, named by its digest, is one operation.
@@ -110,18 +137,35 @@ An agent, directed or not, is never the approver.
 |---|---|---|
 | `approval_id` | Unique per approval | The same approval can be replayed until it expires, and the record cannot say which one was used |
 | `approver.kind`, `approver.id` | `human` now. `policy` (with a `version`) is reserved: an 0.2 decision core treats it as missing | When policies start approving, old records cannot show whether a person or a rule said yes |
-| `presence` | How the person showed they were there for this approval: `passkey` or `security_key`. Required for `human` | An agent that holds a person's session can approve its own request |
+| `approver.member_of` | The group the person acted for. Absent when the person is the owner | A group owns the target, and nobody can tell why this person's yes counted |
+| `granted_to` | The `subject` that may use it. Not the run: if a run dies, the same agent can use it in the next one | Any agent that gets hold of the approval can use it |
+| `presence` | How the person showed they were there for this approval: `passkey` or `security_key`, nothing else. Required for `human` | An agent that holds a person's session can approve its own request |
 | `covers.kind`, `covers.canon` | `operation`, and how the digest was computed | A later kind of approval, or a digest over more fields, would be read as today's |
 | `approved_at` | When the person said yes | An approval from last week that expires tomorrow cannot be told from one given just now, so `one_way` cannot ask for a fresh one |
 | `basis` (optional) | Why trust was given: `score`, `scoring_version`, `evidence` (references). Decides nothing in 0.2 | Scores cannot be checked later against how the change turned out |
 
 An approval is **valid** when all of these hold: the signature is good; every kind is known; the approver is a human
-with `presence`; `covers.digest` is the digest of this command; `approved_at` is not in the future; `expires` is; and
-no `intent` record in the log has used its `approval_id`. For a `one_way` command it must also be **fresh**:
+with `presence`; `approver.id` or `approver.member_of` is who has to approve ([Owners](#owners)); `granted_to` is the
+ticket's `subject`; `covers.digest` is the digest of this command; `approved_at` is not in the future; `expires` is;
+and no `intent` record in the log has used its `approval_id`. For a `one_way` command it must also be **fresh**:
 `approved_at` is at most 900 seconds ago. Policy may set that lower.
 
 The executor does not ask for another decision between reading an allow and flushing its `intent` record. Otherwise
 two requests could both be allowed on one approval.
+
+**Groups.** A group never approves; one named member does. The issuer checks membership when it signs, for `member_of`
+and for the ticket's `groups`, and the signature covers both. Nobody checks again. So when someone leaves a group,
+what was signed before still counts until it expires, and 0.2 cannot take it back sooner. The issuer keeps `expires`
+short for that reason. For a `one_way` command the window is never more than the 900 seconds above.
+
+**Later, without a break.** Two rules will come that policy sets per target:
+- *More than one approval*: `approvals` and `approval_ids` are already lists, and each approval names one person, so a
+  later core counts different people.
+- *Not your own request*: the ticket always names [the person behind the request](#agents), so a later core compares
+  that with `approver.id`.
+
+A target that gets either rule should have a group as its owner: a person who owns it alone has nobody else to ask.
+In 0.2 one approval is enough, and it may come from the person behind the request.
 
 ### Preconditions
 | New in `command` | Meaning | Without it |
@@ -152,7 +196,8 @@ After a stop, the decision core allows nothing more for the rest of its life. St
 ## Decision (decision core -> executor)
 ```json
 {"spec_version":"0.2","request_id":"01JFK2…","trace_id":"4bf9…","span_id":"53995c3f42cd8ad8","verdict":"allow","rule":"elevated.approved",
- "reason":"ticket valid, approval a-51 covers the command","approval_id":"a-51","executor_reasons":["boundary"],"policy_version":"policy-12","decided_at":1797690042}
+ "reason":"ticket valid, approval a-51 covers the command","approval_from":"group:ops","approval_ids":["a-51"],
+ "executor_reasons":["boundary"],"policy_version":"policy-12","decided_at":1797690042}
 ```
 `verdict` is `allow`, `deny` or `defer`. `defer` means "not now, and here is what is missing" (for example an
 approval); the client may send a new request once it has it. Every decision has a `reason` (text for people)
@@ -160,7 +205,8 @@ and a `rule` (a stable name for machines).
 
 | New in a decision | Meaning | Without it |
 |---|---|---|
-| `approval_id` | The approval an allow relied on | A request may carry several, and nobody can tell which one is used up |
+| `approval_ids` | The approvals an allow relied on. One in 0.2 | A request may carry several, and nobody can tell which are used up |
+| `approval_from` | Who has to approve: a person or a group. Required with `approval_ids` and on `approval.missing` | The client does not know whom to ask, and after a target changes hands nobody can tell whether the right person said yes |
 | `executor_reasons` | Every reason that applies, from [the table above](#when-the-executor-is-required). Required on an allow. No `one_way` in the list means policy declared the class `reversible` | After policy changes, nobody can tell whether a command was treated as a one-way door when it ran |
 | `policy_version` | The policy the core decided under, owners included | The same request gets two verdicts and nobody can tell a policy change from a bug |
 
@@ -170,7 +216,7 @@ Order of rules, first match wins:
    version the core does not implement -> `defer` (`version.unsupported`); `command.digest` is not the digest of the
    command -> `defer` (`digest.mismatch`). Never an allow.
 3. Ticket missing, badly signed, not yet valid, expired, or its scope lacks the command's class; or an agent's ticket
-   without a known `subject_kind`, without `owner`, or `directed` without `on_behalf_of` -> `deny` (`ticket.*`).
+   without a known `subject_kind`, without `owner` or `on_behalf_of`, or `directed` with `on_behalf_of` `null` -> `deny` (`ticket.*`).
 4. Elevated or `one_way` class with no valid approval -> `defer` (`approval.missing`).
 5. Otherwise -> `allow`.
 
@@ -181,7 +227,7 @@ The decision core's specification is written in a proof assistant. These are che
 - An unreadable line is never allowed.
 - The rules are not vacuous: a ticketed plain command, and a ticketed approved elevated command, are allowed.
 
-Not proved today: anything 0.2 adds (one-way doors, single use, freshness, agent kinds); that the compiled program
+Not proved today: anything 0.2 adds (one-way doors, single use, freshness, agent kinds, owners and groups); that the compiled program
 implements that specification; signature and digest checking (the spec takes "ticket is valid" and "approval is valid"
 as inputs computed outside); and anything about the executor, which is ordinary code.
 The intended contract of the compiled core is that its only system calls are reads of standard input and writes of
@@ -197,7 +243,8 @@ does not take the next step.
 {"spec_version":"0.2","phase":"started",…,"observed":[{"check":"backup.verified","observed":true}]}
 {"spec_version":"0.2","phase":"finished",…,"execution":{"started_at":1797690043,"ended_at":1797690071,"exit_status":0,"output_digest":"sha256:…"}}
 ```
-After a crash, the last record is replaced by two, the second written once the target has been checked:
+After a crash at `started`, two more records follow; nothing is overwritten. The second is written once the target has
+been checked:
 ```json
 {"spec_version":"0.2","phase":"finished",…,"recovery":"revoked","outcome":"unknown"}
 {"spec_version":"0.2","phase":"reconciled",…,"outcome":"applied","observed":[{"check":"plan.applied","observed":"p-123"}]}
@@ -267,39 +314,37 @@ not in the message.
 Checked by [`tools/check_examples.py`](tools/check_examples.py):
 - the chain; one record per phase, in order; the embedded request and decision are the ones sent;
 - `command.digest` is the digest of the command, and the ticket covers its class and time;
-- the approval used is in the request, covers that digest, is from a person, had not expired when the command started, and was fresh
-  if `one_way`;
+- the approval used is in the request, covers that digest, was granted to this subject, is from a person who is
+  `approval_from` or acted for it, had not expired when the command started, and was fresh if `one_way`;
 - an `approval_id` is used by one `intent` only;
 - `observed` equals `expect` for every precondition before `started`;
 - a crash at `started` is recorded as `unknown`, and only an `unknown` is reconciled;
 - messages are within the size limit.
 
 Not checkable from the messages at all:
-- signatures, and that the issuer set `subject_kind` and `owner` and not the agent;
+- signatures, that the issuer set the ticket's fields and not the agent, that `on_behalf_of` is who really asked, and that people were in the groups it names;
 - that `presence` really happened;
-- that `executor_reasons` is right, and that no approval was needed when there was none (both need the policy);
+- that `executor_reasons` and `approval_from` are right, and that no approval was needed when there was none (all need the policy);
 - that no credential is in the record;
 - that each record was flushed before the next step, and that `reconciled` rests on a real check of the target.
 
 ## Open points
-1. Approvals: does one also name the run or the agent it was given to? In 0.2 any agent that holds it can use it, once.
-2. Approvals: who may approve what? 0.2 says "a person", and only names which one for switching the executor off.
-3. Approvals: is anything besides a passkey or security key good enough for `presence`?
-4. Approvals: is 900 seconds the right limit for a fresh one?
-5. Agents: what is an autonomous agent's own lane: only what it owns itself (0.2), or also what its owner owns?
-6. Agents: may a directed agent start another agent, and what does the new one inherit?
-7. Agents: when a person leaves or revokes an agent, what happens to its open tickets and approvals?
-8. Ownership: where is it recorded, so the core can be given it and agents cannot edit it? What about two owners?
-9. Records: where is the newest chain hash kept?
-10. Records: can `credential.subject` be sensitive, and should it be hashed then?
-11. Records: do common brokers log lease ids readably, and can they look a lease up by `request_id`? Untested. If not, a
-    crash at `intent` often ends as `recovery` `unknown`.
-12. Records: may a person's finding reconcile an `unknown` outcome, for example after recovering with the executor
-    down, and how is that person recorded?
-13. Records: how is an unreadable request recorded, is a stop recorded in the chain, and how does the chain go on after
+1. Approvals: is 900 seconds the right limit for a fresh one?
+2. Approvals: for a target that an agent owns, is the person answerable for the agent the right one to approve?
+3. Agents: may a directed agent start another agent, and what does the new one inherit?
+4. Agents and groups: when a person leaves, or revokes an agent, does anything take back open tickets and approvals
+   before they expire?
+5. Ownership: where are owners recorded, so the core can be given them and agents cannot edit them?
+6. Records: where is the newest chain hash kept?
+7. Records: can `credential.subject` be sensitive, and should it be hashed then?
+8. Records: do common brokers log lease ids readably, and can they look a lease up by `request_id`? Untested. If not, a
+   crash at `intent` often ends as `recovery` `unknown`.
+9. Records: may a person's finding reconcile an `unknown` outcome, for example after recovering with the executor
+   down, and how is that person recorded?
+10. Records: how is an unreadable request recorded, is a stop recorded in the chain, and how does the chain go on after
     a crash that left half a line?
-14. From 0.1: signature scheme and key distribution for issuers.
-15. From 0.1: whether `argv` is free-form or each class fixes a template with typed parameters (safer, more work).
-16. From 0.1: how long `request_id` and `approval_id` are remembered.
+11. From 0.1: signature scheme and key distribution for issuers.
+12. From 0.1: whether `argv` is free-form or each class fixes a template with typed parameters (safer, more work).
+13. From 0.1: how long `request_id` and `approval_id` are remembered.
 
 Multi-step plans (order, partial failure, rollback, who approves one) wait for a concrete use case.

@@ -30,6 +30,13 @@ def command_digest(command):
     return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
 
 
+def person_behind(ticket):
+    """Who asked, for telling whether an approval was for one's own request. SPEC.md, "Agents"."""
+    if ticket["subject"].startswith("human:"):
+        return ticket["subject"]
+    return ticket["on_behalf_of"] or ticket["owner"]
+
+
 def is_unknown_kind(error):
     return error.validator == "enum" and any(part in KINDS for part in list(error.absolute_path)[-2:])
 
@@ -48,34 +55,42 @@ def schema_errors(name, message):
 
 
 def check_allowed(request, decision):
-    """Rules for a request that was allowed. Return (errors, approval used)."""
+    """Rules for a request that was allowed. Return (errors, approvals used)."""
     errors, ticket, command = set(), request["ticket"], request["command"]
     now = decision["decided_at"]
     if command["digest"] != command_digest(command):
         errors.add("digest: command.digest is not the digest of the command")
     if command["class"] not in ticket["scope"] or not ticket["not_before"] <= now < ticket["expires"]:
         errors.add("ticket: does not cover this class at this time")
-    if "approval_id" not in decision:
-        return errors, None
-    approval = next((a for a in request["approvals"] if a["approval_id"] == decision["approval_id"]), None)
-    if approval is None:
-        return errors | {"approval: the one used is not in the request"}, None
-    one_way = "one_way" in decision["executor_reasons"]
-    covers = approval["covers"]
-    if approval["approver"]["kind"] == "policy" and one_way:
+    wanted = decision.get("approval_ids", [])
+    approvals = [a for a in request["approvals"] if a["approval_id"] in wanted]
+    if len(approvals) != len(wanted):
+        errors.add("approval: the one used is not in the request")
+    for approval in approvals:
+        errors |= check_approval(approval, request, decision)
+    return errors, approvals
+
+
+def check_approval(approval, request, decision):
+    errors, approver, covers = set(), approval["approver"], approval["covers"]
+    if approver["kind"] == "policy" and "one_way" in decision["executor_reasons"]:
         errors.add("approval: one_way needs a person")
-    elif approval["approver"]["kind"] != "human" or approval["presence"] not in ("passkey", "security_key") \
+    elif approver["kind"] != "human" or approval["presence"] not in ("passkey", "security_key") \
             or (covers["kind"], covers["canon"]) != ("operation", "v1"):
         errors.add("approval: has a kind that counts as missing")
-    if covers["digest"] != command_digest(command):
+    elif decision["approval_from"] not in (approver["id"], approver.get("member_of")):
+        errors.add("approval: not from the owner")
+    if approval["granted_to"] != request["ticket"]["subject"]:
+        errors.add("approval: granted to another agent")
+    if covers["digest"] != command_digest(request["command"]):
         errors.add("approval: covers another command")
-    if approval["approved_at"] > now:
+    if approval["approved_at"] > decision["decided_at"]:
         errors.add("approval: given after the decision")
-    return errors, approval
+    return errors
 
 
 def check(path):
-    """Return (errors, flags, {request_id: last phase}) for one file."""
+    """Return (errors, flags, {request_id: last phase}, approvals given to one's own request) for one file."""
     lines = path.read_bytes().splitlines()
     errors, flags, sent, decided, seen, used = set(), set(), {}, {}, {}, set()
     try:
@@ -104,7 +119,9 @@ def check(path):
                 errors.add("record: request or decision is not the one sent")
             state["phase"] = message.get("phase")
             state["last"] = f"{state['phase']}, outcome unknown" if message.get("outcome") == "unknown" else state["phase"]
-    return errors, flags, {rid: state["last"] for rid, state in seen.items()}
+    own = [a["approval_id"] for state in seen.values() for a in state.get("approvals", [])
+           if a["approver"]["id"] == state["person"]]
+    return errors, flags, {rid: state["last"] for rid, state in seen.items()}, own
 
 
 def check_record(record, state, used):
@@ -127,10 +144,10 @@ def check_record(record, state, used):
         request, decision = record["request"], record["decision"]
         if schema_errors("request", request)[0]:
             return errors  # reported on the request's own line
-        errors, approval = check_allowed(request, decision)
-        state.update(approval=approval, wanted=request["command"]["preconditions"],
+        errors, approvals = check_allowed(request, decision)
+        state.update(approvals=approvals, person=person_behind(request["ticket"]), wanted=request["command"]["preconditions"],
                      one_way="one_way" in decision["executor_reasons"])
-        if approval:
+        for approval in approvals:
             if approval["approval_id"] in used:
                 errors.add("approval: used twice")
             used.add(approval["approval_id"])
@@ -138,11 +155,11 @@ def check_record(record, state, used):
         wanted = [(p["check"], type(p["expect"]), p["expect"]) for p in state["wanted"]]
         if wanted != [(o["check"], type(o["observed"]), o["observed"]) for o in record["observed"]]:
             errors.add("precondition: started although one was not met")
-        approval = state.get("approval")
-        if approval and record["recorded_at"] >= approval["expires"]:
-            errors.add("approval: expired before the start")
-        if approval and state["one_way"] and record["recorded_at"] - approval["approved_at"] > FRESH_SECONDS:
-            errors.add("approval: one_way needs a fresh one")
+        for approval in state["approvals"]:
+            if record["recorded_at"] >= approval["expires"]:
+                errors.add("approval: expired before the start")
+            if state["one_way"] and record["recorded_at"] - approval["approved_at"] > FRESH_SECONDS:
+                errors.add("approval: one_way needs a fresh one")
     return errors
 
 
@@ -150,9 +167,10 @@ def main(paths):
     if paths:
         failed = False
         for path in map(pathlib.Path, paths):
-            errors, flags, phases = check(path)
+            errors, flags, phases, own = check(path)
             failed |= bool(errors)
-            print(path, *(f"ERROR {e}" for e in sorted(errors)), *(f"FLAG {f}" for f in sorted(flags)), phases, sep="\n  ")
+            print(path, *(f"ERROR {e}" for e in sorted(errors)), *(f"FLAG {f}" for f in sorted(flags)), phases,
+                  f"own request approved with: {own}", sep="\n  ")
         return failed
     expected = json.loads((ROOT / "examples/expected.json").read_text())
     found = {str(p.relative_to(ROOT / "examples")): p for p in sorted((ROOT / "examples").rglob("*.jsonl"))}
@@ -160,11 +178,12 @@ def main(paths):
     if failed:
         print("files and expected.json differ:", sorted(set(found) ^ set(expected)))
     for name in sorted(set(found) & set(expected)):
-        errors, flags, phases = check(found[name])
+        errors, flags, phases, own = check(found[name])
         want = expected[name]
         good = errors == set(want.get("errors", [])) and flags == set(want.get("flags", []))
         if "last" in want:
             good &= list(phases.values()) == want["last"]
+        good &= own == want.get("own_request", own)
         if name.startswith("invalid/"):
             good &= bool(errors)
         failed |= not good

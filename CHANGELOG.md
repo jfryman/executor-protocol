@@ -15,16 +15,18 @@
 - **Chain**: `previous` is the hash of the line before it, as written.
 - **Rules**: a `one_way` class needs an approval even if it is plain (rule 4). A wrong `command.digest` is deferred (rule 2). An
   agent's ticket that does not say what kind of agent it is, or for whom, is denied (rule 3).
+- **`on_behalf_of`** is required in an agent's ticket and is always a person, or `null` when nobody asked an autonomous agent.
 - **Size limit**: 4096 bytes is for requests and decisions. An audit record holds both, so it could not keep to it.
 
 ### Added
-- Ticket: `subject_kind`, `owner`.
+- Ticket: `subject_kind`, `owner`, `groups` (optional).
 - Command: `preconditions`, `canon`.
-- Approval: `approval_id`, `presence`, `approved_at`, `basis` (optional). Single use. An approver of kind `policy` is reserved.
-- Decision: `approval_id`, `executor_reasons`, `policy_version`.
+- Approval: `approval_id`, `granted_to`, `approver.member_of`, `presence`, `approved_at`, `basis` (optional). Single use. An approver of kind `policy` is reserved.
+- Decision: `approval_ids`, `approval_from`, `executor_reasons`, `policy_version`.
 - Audit record: `phase`, `recorded_at`, `observed`, `not_run_reason`, `recovery`, `outcome`.
 - Request: `plan_id` and `step` are reserved.
-- Policy: `reversible` or `one_way` per class, and an owner per target. When the executor is required.
+- Policy: `reversible` or `one_way` per class, and an owner per target: a person, a group or an agent. The owner approves;
+  for a group, any one member. When the executor is required.
 - One rule for unknown kinds: whoever writes or decides refuses, whoever reads keeps and flags.
 - JSON Schemas, example files, and scripts that check them.
 

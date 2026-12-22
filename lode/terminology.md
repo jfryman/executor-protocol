@@ -16,7 +16,10 @@
 - **One-way door** - Command class that cannot be undone, or that policy has not declared reversible with a tested undo.
 - **Directed agent** - Acts for a named person, with at most that person's rights.
 - **Autonomous agent** - Acts as itself, with its own role and a named owner.
-- **Owner** - Of an agent: the person answerable for it. Of a target: whose lane it is in; no owner means the platform's.
+- **Owner** - Of an agent: the person answerable for it. Of a target: a person, a group or an agent, who also decides who approves; no owner means the platform's.
+- **Group** - Several people who own something together. One named member approves for it; the issuer checks membership when it signs.
+- **Person behind the request** - `on_behalf_of`; `owner` when an autonomous agent was asked by nobody; `subject` for a person's own tool.
+- **Lane** - What a subject's side owns. Outside it is a boundary, and the executor is required.
 - **Broker** - Gives the executor the credential for one command.
 - **Precondition** - Named check whose result must equal an approved value right before the command runs.
 - **Kind** - Value from a fixed list. Writers and deciders refuse unknown ones; readers keep and flag them.

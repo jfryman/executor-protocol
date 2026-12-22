@@ -21,3 +21,21 @@ Chosen while drafting, open to review:
 - A crash after `started` is recorded as `unknown`. Only a check of the target resolves it, in a separate `reconciled` record. Nothing is relaunched.
 - The approval is used up when `intent` is flushed, not when the command runs. A crash can waste an approval, but it can never be used twice.
 - Left out because nothing goes wrong without them yet: `max_uses` (an old core that ignored it would allow one use, the safe side), an alias for `credential_id`, the target's owner in the decision (`policy_version` pins it).
+
+## 2026-12-22: Who approves, and groups as owners
+
+Decided in review of the 0.2 draft:
+
+- The approver is the target's owner. No recorded owner means the platform's owner.
+- An approval is bound to the agent it was granted to, not to the run.
+- Presence is a passkey or a security key, nothing else.
+- An autonomous agent's lane is only what it owns itself.
+- Owners can be groups. Any one member approves, as a named person. The person answerable for an agent is never a group.
+- One approval is enough and self-approval is allowed in 0.2. More approvals and no self-approval are real later requirements, set by policy per target; the format already carries what they need.
+
+Chosen while drafting, open to review:
+
+- The issuer checks membership when it signs, so the core makes no calls. Leaving a group takes effect when what was signed expires.
+- An agent's ticket always states who asked, as a person or `null`. Otherwise self-approval through an autonomous agent could not be seen.
+- For a target that an agent owns, the person answerable for the agent approves. Otherwise nobody could, since an agent never approves.
+- The decision names who has to approve (`approval_from`), so the client knows whom to ask and the record can be checked after ownership changes.

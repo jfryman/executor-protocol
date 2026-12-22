@@ -44,9 +44,18 @@
       "type": "string",
       "minLength": 1
     },
-    "approval_id": {
+    "approval_from": {
       "type": "string",
-      "minLength": 1
+      "pattern": "^(human|group):."
+    },
+    "approval_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
     },
     "executor_reasons": {
       "type": "array",
@@ -109,8 +118,31 @@
       },
       "else": {
         "properties": {
-          "approval_id": false
+          "approval_ids": false
         }
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          {
+            "required": [
+              "approval_ids"
+            ]
+          },
+          {
+            "properties": {
+              "rule": {
+                "const": "approval.missing"
+              }
+            }
+          }
+        ]
+      },
+      "then": {
+        "required": [
+          "approval_from"
+        ]
       }
     },
     {
@@ -131,7 +163,7 @@
       },
       "then": {
         "required": [
-          "approval_id"
+          "approval_ids"
         ]
       }
     }

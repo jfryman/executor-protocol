@@ -13,12 +13,16 @@ command digests and the chain are real.
 | `crash-recovered` | The third one after the executor restarted and revoked the credential. What the command did is `unknown` |
 | `crash-reconciled` | The same, after the target was checked: a `reconciled` record says the change went in |
 | `precondition-failed` | Allowed, but the check said no, so nothing ran |
-| `one-way` | Deferred first; then a person approves and it runs. A static credential |
+| `one-way` | Someone asks an autonomous agent. Deferred first; then the owner approves and it runs. A static credential |
 | `directed-agent` | Acting for a person on that person's own app, with the executor switched on |
+| `group-owner` | A household owns the target. One member's agent asks, another member approves |
+| `refused-not-a-member` | The approver acted for another group, so the request is deferred |
+| `refused-other-agent` | The approval was granted to another agent, so the request is deferred |
 | `unknown-kind-newer-version` | A record from a later version. Kept and flagged |
 
 Each file in `invalid/` is a valid story with one thing wrong. [`expected.json`](expected.json) says which errors each
-must give, so a file that fails for another reason fails CI too.
+must give, so a file that fails for another reason fails CI too. Its `own_request` lists the approvals that came from the
+person behind the request: allowed in 0.2, but the record has to show it.
 
 ```sh
 pip install jsonschema

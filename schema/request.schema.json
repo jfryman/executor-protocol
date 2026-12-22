@@ -68,6 +68,10 @@
       "type": "string",
       "pattern": "^human:."
     },
+    "group": {
+      "type": "string",
+      "pattern": "^group:."
+    },
     "ticket": {
       "type": "object",
       "required": [
@@ -98,8 +102,21 @@
           "$ref": "#/$defs/human"
         },
         "on_behalf_of": {
-          "type": "string",
-          "pattern": "^(agent|human):."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/human"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "groups": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/group"
+          }
         },
         "scope": {
           "type": "array",
@@ -135,7 +152,8 @@
           "then": {
             "required": [
               "subject_kind",
-              "owner"
+              "owner",
+              "on_behalf_of"
             ]
           }
         },
@@ -158,6 +176,23 @@
               "on_behalf_of": {
                 "$ref": "#/$defs/human"
               }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "subject_kind": {
+                "const": "autonomous"
+              }
+            },
+            "required": [
+              "subject_kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "groups": false
             }
           }
         }
@@ -228,6 +263,7 @@
       "required": [
         "approval_id",
         "approver",
+        "granted_to",
         "covers",
         "approved_at",
         "expires",
@@ -259,6 +295,9 @@
             "version": {
               "type": "string",
               "minLength": 1
+            },
+            "member_of": {
+              "$ref": "#/$defs/group"
             }
           },
           "allOf": [
@@ -300,6 +339,10 @@
               }
             }
           ]
+        },
+        "granted_to": {
+          "type": "string",
+          "pattern": "^(agent|human):."
         },
         "presence": {
           "enum": [
