@@ -38,4 +38,6 @@ Chosen while drafting, open to review:
 - The issuer checks membership when it signs, so the core makes no calls. Leaving a group takes effect when what was signed expires.
 - An agent's ticket always states who asked, as a person or `null`. Otherwise self-approval through an autonomous agent could not be seen.
 - For a target that an agent owns, the person answerable for the agent approves. Otherwise nobody could, since an agent never approves.
-- The decision names who has to approve (`approval_from`), so the client knows whom to ask and the record can be checked after ownership changes.
+- The decision names who has to approve (`approval_from`), so the client knows whom to ask and the record can be checked after ownership changes. `authority` says why, so targets without an owner can be found in the log.
+- An `unknown` outcome or recovery is reported to a person after a configured limit. A broker that cannot look a lease up leads to `recovery` `unknown`, never to a claimed cleanup.
+- Left out: owners as `{"kind","id"}` objects. Every other identity is a prefixed string, and an unknown prefix matches nobody.

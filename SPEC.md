@@ -30,7 +30,7 @@ decision. Times are integer seconds since the Unix epoch, UTC.
 
 ### Unknown kinds
 Some fields name a kind from a fixed list: `subject_kind`, `approver.kind`, `presence`, `covers.kind`, `covers.canon`,
-`executor_reasons`, `phase`, `no_lease_reason`, `not_run_reason`, `recovery` and `outcome`. When a program meets a kind it does
+`executor_reasons`, `authority`, `phase`, `no_lease_reason`, `not_run_reason`, `recovery` and `outcome`. When a program meets a kind it does
 not know:
 - **Whoever writes or decides refuses.** The executor and the issuer never write it. The decision core treats an
   approval with an unknown kind as missing, and a ticket with one as invalid.
@@ -196,7 +196,7 @@ After a stop, the decision core allows nothing more for the rest of its life. St
 ## Decision (decision core -> executor)
 ```json
 {"spec_version":"0.2","request_id":"01JFK2…","trace_id":"4bf9…","span_id":"53995c3f42cd8ad8","verdict":"allow","rule":"elevated.approved",
- "reason":"ticket valid, approval a-51 covers the command","approval_from":"group:ops","approval_ids":["a-51"],
+ "reason":"ticket valid, approval a-51 covers the command","approval_from":"group:ops","authority":"target_owner","approval_ids":["a-51"],
  "executor_reasons":["boundary"],"policy_version":"policy-12","decided_at":1797690042}
 ```
 `verdict` is `allow`, `deny` or `defer`. `defer` means "not now, and here is what is missing" (for example an
@@ -207,6 +207,7 @@ and a `rule` (a stable name for machines).
 |---|---|---|
 | `approval_ids` | The approvals an allow relied on. One in 0.2 | A request may carry several, and nobody can tell which are used up |
 | `approval_from` | Who has to approve: a person or a group. Required with `approval_ids` and on `approval.missing` | The client does not know whom to ask, and after a target changes hands nobody can tell whether the right person said yes |
+| `authority` | Why it is them: `target_owner`, `platform_default` (no recorded owner) or `agent_owner` (an agent owns the target). Required with `approval_from` | Targets that nobody has given an owner cannot be found, because they are in no list |
 | `executor_reasons` | Every reason that applies, from [the table above](#when-the-executor-is-required). Required on an allow. No `one_way` in the list means policy declared the class `reversible` | After policy changes, nobody can tell whether a command was treated as a one-way door when it ran |
 | `policy_version` | The policy the core decided under, owners included | The same request gets two verdicts and nobody can tell a policy change from a bug |
 
@@ -262,17 +263,21 @@ answer has not said no: treat that as a crash after `intent`.
 ### A request that stops at a phase
 | Last record | What it means | What to do |
 |---|---|---|
-| `intent` | A credential may have been issued. The command did not start | Look it up at the broker by `request_id`, and revoke it |
+| `intent` | A credential may have been issued. The command did not start | Look it up at the broker by `request_id`, and revoke it. If the broker cannot look it up, `recovery` is `unknown`, never `revoked` |
 | `issued` | A live credential exists. The command did not start | Revoke it |
 | `started` | The command may have run, wholly or partly | Revoke, then read the target's own log for `subject` |
 | `finished` with `outcome` `unknown` | The credential is dealt with. What the command did is not known | Check the target's real state, then write `reconciled` |
+| `finished` with `recovery` `unknown` | A credential may still be live | A person looks. The longest lifetime the broker gives that role is the limit on the exposure, so keep it short |
 | `finished` otherwise, or `reconciled` | Complete | Nothing |
 
-When it starts, the executor does this for every request that is not complete. For the first three it then writes a
-`finished` record with `recovery`; after `started`, that record also says `outcome` `unknown`.
+When it starts, the executor does this for every request that has no `finished` record, and then writes one with
+`recovery`; after `started`, that record also says `outcome` `unknown`.
 
 `unknown` is never turned into success or failure by guess. It stays until something has checked the target; only then
 is `reconciled` written, with what was observed. A check that cannot tell writes nothing.
+
+An `unknown` of either sort that is older than a limit in the executor's configuration is reported to a person, and
+stays on their list until it is resolved. Otherwise it quietly becomes permanent.
 
 The executor never runs the command again, and the approval stays used. Another try is a new request, with a new
 approval if the class needs one.
@@ -324,7 +329,7 @@ Checked by [`tools/check_examples.py`](tools/check_examples.py):
 Not checkable from the messages at all:
 - signatures, that the issuer set the ticket's fields and not the agent, that `on_behalf_of` is who really asked, and that people were in the groups it names;
 - that `presence` really happened;
-- that `executor_reasons` and `approval_from` are right, and that no approval was needed when there was none (all need the policy);
+- that `executor_reasons`, `approval_from` and `authority` are right, and that no approval was needed when there was none (all need the policy);
 - that no credential is in the record;
 - that each record was flushed before the next step, and that `reconciled` rests on a real check of the target.
 
@@ -339,7 +344,7 @@ Not checkable from the messages at all:
 7. Records: can `credential.subject` be sensitive, and should it be hashed then?
 8. Records: do common brokers log lease ids readably, and can they look a lease up by `request_id`? Untested. If not, a
    crash at `intent` often ends as `recovery` `unknown`.
-9. Records: may a person's finding reconcile an `unknown` outcome, for example after recovering with the executor
+9. Records: may a person's finding resolve an `unknown` outcome or `recovery`, for example after recovering with the executor
    down, and how is that person recorded?
 10. Records: how is an unreadable request recorded, is a stop recorded in the chain, and how does the chain go on after
     a crash that left half a line?

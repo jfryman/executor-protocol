@@ -5,6 +5,7 @@
   "valid/crash-after-intent.jsonl": {"last": ["intent"]},
   "valid/crash-after-issued.jsonl": {"last": ["issued"]},
   "valid/crash-after-started.jsonl": {"last": ["started"]},
+  "valid/crash-no-lookup.jsonl": {"last": ["finished"]},
   "valid/crash-recovered.jsonl": {"last": ["finished, outcome unknown"]},
   "valid/crash-reconciled.jsonl": {"last": ["reconciled"]},
   "valid/precondition-failed.jsonl": {"last": ["finished"]},

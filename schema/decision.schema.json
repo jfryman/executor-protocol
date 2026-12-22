@@ -48,6 +48,13 @@
       "type": "string",
       "pattern": "^(human|group):."
     },
+    "authority": {
+      "enum": [
+        "target_owner",
+        "platform_default",
+        "agent_owner"
+      ]
+    },
     "approval_ids": {
       "type": "array",
       "minItems": 1,
@@ -84,6 +91,14 @@
     "decided_at": {
       "$ref": "#/$defs/time"
     }
+  },
+  "dependentRequired": {
+    "approval_from": [
+      "authority"
+    ],
+    "authority": [
+      "approval_from"
+    ]
   },
   "allOf": [
     {

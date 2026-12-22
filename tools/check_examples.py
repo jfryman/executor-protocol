@@ -20,7 +20,7 @@ SCHEMAS = {n: json.loads((ROOT / f"schema/{n}.schema.json").read_text()) for n i
 REGISTRY = Registry().with_resources((s["$id"], Resource.from_contents(s)) for s in SCHEMAS.values())
 PHASES = ["intent", "issued", "started", "finished", "reconciled"]
 MAX_BYTES, FRESH_SECONDS, KNOWN_MINOR = 4096, 900, 2
-KINDS = {"kind", "presence", "canon", "subject_kind", "phase", "no_lease_reason", "not_run_reason", "recovery", "outcome", "executor_reasons"}
+KINDS = {"kind", "presence", "canon", "subject_kind", "phase", "no_lease_reason", "not_run_reason", "recovery", "outcome", "executor_reasons", "authority"}
 
 
 def command_digest(command):

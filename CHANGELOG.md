@@ -22,7 +22,7 @@
 - Ticket: `subject_kind`, `owner`, `groups` (optional).
 - Command: `preconditions`, `canon`.
 - Approval: `approval_id`, `granted_to`, `approver.member_of`, `presence`, `approved_at`, `basis` (optional). Single use. An approver of kind `policy` is reserved.
-- Decision: `approval_ids`, `approval_from`, `executor_reasons`, `policy_version`.
+- Decision: `approval_ids`, `approval_from`, `authority`, `executor_reasons`, `policy_version`.
 - Audit record: `phase`, `recorded_at`, `observed`, `not_run_reason`, `recovery`, `outcome`.
 - Request: `plan_id` and `step` are reserved.
 - Policy: `reversible` or `one_way` per class, and an owner per target: a person, a group or an agent. The owner approves;

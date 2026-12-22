@@ -8,8 +8,9 @@ command digests and the chain are real.
 |---|---|
 | `normal-run` | An autonomous agent, an approval with a `basis`, a precondition, all four phases |
 | `denied` | The ticket does not cover the class. One `finished` record |
-| `deferred` | No approval yet. One `finished` record |
+| `deferred` | No approval yet, and the target has no recorded owner, so the platform's owner has to approve. One `finished` record |
 | `crash-after-intent`, `-issued`, `-started` | The log as a crash leaves it. A crash after `finished` leaves `normal-run` |
+| `crash-no-lookup` | The first one after a restart, with a broker that cannot look up by `request_id`. A person has to look |
 | `crash-recovered` | The third one after the executor restarted and revoked the credential. What the command did is `unknown` |
 | `crash-reconciled` | The same, after the target was checked: a `reconciled` record says the change went in |
 | `precondition-failed` | Allowed, but the check said no, so nothing ran |

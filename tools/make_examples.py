@@ -41,12 +41,13 @@ class Story:
         self.last = "sha256:" + hashlib.sha256(line).hexdigest()
         self.lines.append(line)
 
-    def ask(self, request, verdict, rule, reason, at, reasons=None, approval=None, ask_whom=None):
+    def ask(self, request, verdict, rule, reason, at, reasons=None, approval=None, ask_whom=None,
+            authority="target_owner"):
         """The request, the decision, and the first audit record."""
         decision = {"spec_version": "0.2", "request_id": request["request_id"], "trace_id": TRACE, "span_id": self.span(),
                     "verdict": verdict, "rule": rule, "reason": reason}
         if ask_whom:
-            decision["approval_from"] = ask_whom
+            decision |= {"approval_from": ask_whom, "authority": authority}
         if approval:
             decision["approval_ids"] = [approval]
         if reasons:
@@ -156,11 +157,14 @@ def valid():
 
     story = Story()
     story.ask(request("req-1", APPLY), "defer", "approval.missing", "plan.apply is elevated; no valid approval", T0 + 42, ["boundary"],
-              ask_whom="human:jo")
+              ask_whom="group:platform", authority="platform_default")
     story.write("valid/deferred")
 
     story = allowed(asked)
     story.write("valid/crash-after-intent")
+    lost = allowed(asked)
+    lost.record(asked, "finished", T0 + 300, recovery="unknown")
+    lost.write("valid/crash-no-lookup")
     story.issued(asked, T0 + 43)
     story.write("valid/crash-after-issued")
     story.started(asked, T0 + 44)
