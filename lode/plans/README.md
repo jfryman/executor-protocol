@@ -2,12 +2,9 @@
 
 The repository currently publishes a draft, not an implementation roadmap. Resolve these protocol questions through public review before declaring version 1.0 stable:
 
-- Select issuer signature algorithms and define key distribution and rotation.
-- Decide whether command argument vectors are free-form or generated from typed, class-specific templates.
-- Define request identifier retention and replay windows.
-- Decide whether an approval can authorize only one command digest or a constrained class of commands.
-- Add shared JSON test vectors covering valid, malformed, stopped, expired, replayed, and unsupported-version requests.
-- Define canonical JSON serialization and digest inputs precisely enough for independent implementations to reproduce them.
-- Define audit-record storage, hash-chain verification, and behavior when the pre-execution durable write fails.
+- The open points at the end of `SPEC.md`. That is the only list of them.
+- Test the crash-recovery path against common brokers: readable lease ids in their logs, and lookup by `request_id`.
+- Extend the formal model to the 0.2 rules: one-way doors, single use, freshness, agent kinds, owners and groups.
+- Add test vectors for a decision core: malformed, stopped, expired, repeated, and unsupported-version requests.
 
 No implementation, conformance suite, release, or deployment is currently scheduled by this repository.

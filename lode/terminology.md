@@ -6,10 +6,24 @@
 - **Issuer** - Signer of short-lived tickets and approvals; its public keys configure the executor.
 - **Request** - One JSON Lines object describing an action or a stop.
 - **Decision** - The core's `allow`, `deny`, or `defer` verdict and its machine-readable rule name.
-- **Audit record** - Append-only record joining a request, its decision, execution details, and the preceding record's digest.
+- **Audit record** - Append-only record of one phase of a request, holding the hash of the line before it.
+- **Phase** - `intent`, `issued`, `started` or `finished`; the last one written says what a crash may have left behind.
+- **Reconciled** - Record that resolves an `unknown` outcome after the target's real state was checked.
 - **Ticket** - Signed, scoped, time-bounded grant for a run.
-- **Approval** - Signed authorization covering a particular command digest until a specified time.
-- **Command digest** - Hash of the command class, argument vector, and target.
+- **Approval** - Signed, single-use statement by a person that one command may run, until a specified time.
+- **Presence** - How a person showed they were there for one approval, such as a passkey.
+- **Fresh** - Approved recently enough for a one-way door: at most 900 seconds before the start.
+- **One-way door** - Command class that cannot be undone, or that policy has not declared reversible with a tested undo.
+- **Directed agent** - Acts for a named person, with at most that person's rights.
+- **Autonomous agent** - Acts as itself, with its own role and a named owner.
+- **Owner** - Of an agent: the person answerable for it. Of a target: a person, a group or an agent, who also decides who approves; no owner means the platform's.
+- **Group** - Several people who own something together. One named member approves for it; the issuer checks membership when it signs.
+- **Person behind the request** - `on_behalf_of`; `owner` when an autonomous agent was asked by nobody; `subject` for a person's own tool.
+- **Lane** - What a subject's side owns. Outside it is a boundary, and the executor is required.
+- **Broker** - Gives the executor the credential for one command.
+- **Precondition** - Named check whose result must equal an approved value right before the command runs.
+- **Kind** - Value from a fixed list. Writers and deciders refuse unknown ones; readers keep and flag them.
+- **Command digest** - Hash of the command class, argument vector, target, and preconditions, in the canonical form named by `canon`.
 - **Trace context** - W3C trace and span identifiers shared across protocol messages and downstream operations.
 - **Specification version** - `MAJOR.MINOR` protocol version carried by every message; minor versions add compatible optional fields or rule names.
 - **Defer** - A verdict meaning that the request cannot proceed now and what prerequisite is missing.

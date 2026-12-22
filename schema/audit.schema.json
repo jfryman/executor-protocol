@@ -1,0 +1,395 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:executor-protocol:audit",
+  "title": "Audit record, one per phase",
+  "description": "The embedded request is kept as received, so it is not held to the request schema here.",
+  "type": "object",
+  "required": [
+    "spec_version",
+    "phase",
+    "request_id",
+    "trace_id",
+    "span_id",
+    "recorded_at",
+    "previous"
+  ],
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "pattern": "^0\\.([2-9]|[1-9][0-9]+)$"
+    },
+    "phase": {
+      "enum": [
+        "intent",
+        "issued",
+        "started",
+        "finished",
+        "reconciled"
+      ]
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "span_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "recorded_at": {
+      "$ref": "#/$defs/time"
+    },
+    "previous": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/digest"
+        }
+      ]
+    },
+    "received_at": {
+      "$ref": "#/$defs/time"
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "trace_id"
+      ],
+      "properties": {}
+    },
+    "decision": {
+      "$ref": "urn:executor-protocol:decision"
+    },
+    "credential": {
+      "type": "object",
+      "required": [
+        "broker",
+        "role"
+      ],
+      "properties": {
+        "broker": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lease_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1
+        },
+        "no_lease_reason": {
+          "enum": [
+            "static",
+            "certificate"
+          ]
+        }
+      }
+    },
+    "observed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "check",
+          "observed"
+        ],
+        "properties": {
+          "check": {
+            "type": "string",
+            "minLength": 1
+          },
+          "observed": {
+            "type": [
+              "string",
+              "integer",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "required": [
+        "started_at",
+        "ended_at",
+        "exit_status",
+        "output_digest"
+      ],
+      "properties": {
+        "started_at": {
+          "$ref": "#/$defs/time"
+        },
+        "ended_at": {
+          "$ref": "#/$defs/time"
+        },
+        "exit_status": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "output_digest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "not_run_reason": {
+      "enum": [
+        "credential_refused",
+        "approval_expired",
+        "precondition_failed"
+      ]
+    },
+    "recovery": {
+      "enum": [
+        "revoked",
+        "none_issued",
+        "not_revocable",
+        "unknown"
+      ]
+    },
+    "outcome": {
+      "enum": [
+        "unknown",
+        "applied",
+        "partly_applied",
+        "not_applied"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "intent"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "received_at",
+          "request",
+          "decision",
+          "credential"
+        ],
+        "properties": {
+          "decision": {
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "allow"
+                ]
+              }
+            }
+          },
+          "observed": false,
+          "execution": false,
+          "not_run_reason": false,
+          "recovery": false,
+          "outcome": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "issued"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "credential"
+        ],
+        "properties": {
+          "credential": {
+            "required": [
+              "subject"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "lease_id"
+                ]
+              },
+              {
+                "required": [
+                  "no_lease_reason"
+                ]
+              }
+            ]
+          },
+          "request": false,
+          "decision": false,
+          "observed": false,
+          "execution": false,
+          "not_run_reason": false,
+          "recovery": false,
+          "outcome": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "started"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "observed"
+        ],
+        "properties": {
+          "request": false,
+          "decision": false,
+          "credential": false,
+          "execution": false,
+          "not_run_reason": false,
+          "recovery": false,
+          "outcome": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "finished"
+          }
+        }
+      },
+      "then": {
+        "oneOf": [
+          {
+            "required": [
+              "received_at",
+              "request",
+              "decision"
+            ]
+          },
+          {
+            "required": [
+              "execution"
+            ]
+          },
+          {
+            "required": [
+              "not_run_reason"
+            ]
+          },
+          {
+            "required": [
+              "recovery"
+            ]
+          }
+        ],
+        "properties": {
+          "decision": {
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "deny",
+                  "defer"
+                ]
+              }
+            }
+          },
+          "credential": false,
+          "outcome": {
+            "const": "unknown"
+          }
+        },
+        "dependentRequired": {
+          "outcome": [
+            "recovery"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "reconciled"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "outcome",
+          "observed"
+        ],
+        "properties": {
+          "outcome": {
+            "not": {
+              "const": "unknown"
+            }
+          },
+          "observed": {
+            "minItems": 1,
+            "items": {
+              "properties": {
+                "observed": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          },
+          "request": false,
+          "decision": false,
+          "credential": false,
+          "execution": false,
+          "not_run_reason": false,
+          "recovery": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "not_run_reason": {
+            "const": "precondition_failed"
+          }
+        },
+        "required": [
+          "not_run_reason"
+        ]
+      },
+      "then": {
+        "required": [
+          "observed"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "time": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

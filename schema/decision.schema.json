@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:executor-protocol:decision",
+  "title": "Decision",
+  "type": "object",
+  "required": [
+    "spec_version",
+    "span_id",
+    "verdict",
+    "reason",
+    "rule",
+    "policy_version",
+    "decided_at"
+  ],
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "pattern": "^0\\.([2-9]|[1-9][0-9]+)$"
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "span_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "verdict": {
+      "enum": [
+        "allow",
+        "deny",
+        "defer"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rule": {
+      "type": "string",
+      "minLength": 1
+    },
+    "approval_from": {
+      "type": "string",
+      "pattern": "^(human|group):."
+    },
+    "authority": {
+      "enum": [
+        "target_owner",
+        "platform_default",
+        "agent_owner"
+      ]
+    },
+    "approval_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "executor_reasons": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "boundary",
+          "one_way",
+          "opt_in"
+        ]
+      },
+      "if": {
+        "contains": {
+          "const": "opt_in"
+        }
+      },
+      "then": {
+        "maxItems": 1
+      }
+    },
+    "policy_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "decided_at": {
+      "$ref": "#/$defs/time"
+    }
+  },
+  "dependentRequired": {
+    "approval_from": [
+      "authority"
+    ],
+    "authority": [
+      "approval_from"
+    ]
+  },
+  "allOf": [
+    {
+      "if": {
+        "not": {
+          "properties": {
+            "rule": {
+              "const": "unreadable"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "request_id",
+          "trace_id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "allow"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "executor_reasons"
+        ]
+      },
+      "else": {
+        "properties": {
+          "approval_ids": false
+        }
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          {
+            "required": [
+              "approval_ids"
+            ]
+          },
+          {
+            "properties": {
+              "rule": {
+                "const": "approval.missing"
+              }
+            }
+          }
+        ]
+      },
+      "then": {
+        "required": [
+          "approval_from"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "allow"
+          },
+          "executor_reasons": {
+            "contains": {
+              "const": "one_way"
+            }
+          }
+        },
+        "required": [
+          "executor_reasons"
+        ]
+      },
+      "then": {
+        "required": [
+          "approval_ids"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "time": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}
