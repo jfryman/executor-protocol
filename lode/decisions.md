@@ -41,3 +41,18 @@ Chosen while drafting, open to review:
 - The decision names who has to approve (`approval_from`), so the client knows whom to ask and the record can be checked after ownership changes. `authority` says why, so targets without an owner can be found in the log.
 - An `unknown` outcome or recovery is reported to a person after a configured limit. A broker that cannot look a lease up leads to `recovery` `unknown`, never to a claimed cleanup.
 - Left out: owners as `{"kind","id"}` objects. Every other identity is a prefixed string, and an unknown prefix matches nobody.
+
+## 2026-12-24: Signed tickets and the rule book (0.3)
+
+Decided by the maintainer: people sign the rules that say what agents may do, not each single action. An action that is refused hears what proof would open the way.
+
+Chosen while drafting, open to review:
+
+- One book instead of single signed rules: a person sees what a change adds to the rest, and an old rule cannot be put back unnoticed.
+- If the newest book is not good, no older one steps in. Otherwise damaging the newest book would bring back what it forbade.
+- The request names book and rule. So the log says under which text something was allowed or refused, and nobody has to guess which of several rules counted.
+- Counted by the rule's name across books, by UTC day. Two days' places can follow each other around midnight.
+- A signed ticket is a JWS because common issuers can make one. The algorithms are fixed here, not in the ticket.
+- The session's key is named by its hash in the ticket, so the executor needs no list of sessions.
+- The text form of the book is left open. One implementation uses lines of plain ASCII without comments, one way to write each.
+- Left out: a rule that covers `one_way` commands. Make it a two-way step first, or ask.

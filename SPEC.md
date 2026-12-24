@@ -1,6 +1,6 @@
 # Executor protocol: request, decision and audit record format
 
-Spec version 0.2 (draft), 2026-12-22. Changes from 0.1 are in [CHANGELOG.md](CHANGELOG.md).
+Spec version 0.3 (draft), 2026-12-24. Changes from 0.1 are in [CHANGELOG.md](CHANGELOG.md).
 
 Status: draft for review. No published implementation follows it yet. Examples are generic; the spec assumes no
 particular credential store, deploy tool or tracing backend. Complete messages are in [`examples/`](examples/README.md),
@@ -13,6 +13,8 @@ and there is a JSON Schema for each message in [`schema/`](schema/). Snippets be
 - **Executor**: the only holder of elevated credentials. It runs a command only when it has an allow decision for
   exactly that request, and writes the audit record.
 - **Issuer**: signs tickets and approvals. Its public keys are the executor's configuration.
+- **Session**: one run of an agent. It has a key pair of its own and signs its requests.
+- **Scorer**: says how risky a command is and how well it is proved. It looks its facts up itself.
 - **Broker**: gives the executor the credential for one command.
 
 Every message is one JSON object on one line (JSON Lines), UTF-8. Requests and decisions are at most 4096 bytes; an
@@ -26,7 +28,7 @@ decision. Times are integer seconds since the Unix epoch, UTC.
 - A major version may change or remove fields or the order of the rules. A decision core answers a request whose
   major version it does not implement with `defer`, rule `version.unsupported`. It never guesses.
 - A decision and an audit record carry the `spec_version` they were written under, which may differ from the request's.
-- Before 1.0, any version may break. 0.2 does.
+- Before 1.0, any version may break. 0.2 did. 0.3 does not: it reads 0.2 messages, and an 0.2 core refuses what is new in 0.3.
 
 ### Unknown kinds
 Some fields name a kind from a fixed list: `subject_kind`, `approver.kind`, `presence`, `covers.kind`, `covers.canon`,
@@ -104,6 +106,29 @@ off is a command like any other, and it always needs an approval.
 | `command.digest` | Hash of `class`, `argv`, `target` and `preconditions` (see [Command digest](#command-digest)). Approvals name this digest, so an approval cannot be moved to another command |
 | `approvals` | Zero or more signed statements that an approver allows this agent the command with that digest, once, until a time |
 
+### Signed ticket and proof
+An 0.3 client sends the ticket as the issuer signed it, and signs the request itself:
+```json
+{"spec_version":"0.3",…,"ticket":"eyJhbGciOiJFZERTQSIs….eyJhdWQiOiJleGVjdXRvciIs….c2ln…",
+ "proof":{"alg":"ES256","jwk":{"crv":"P-256","kty":"EC","x":"…","y":"…"},"signature":"…"}}
+```
+`ticket` is a JWS in compact form (RFC 7515), signed with `EdDSA` (Ed25519). It has the fields of the ticket above, with these differences:
+
+| Claim | Meaning | Without it |
+|---|---|---|
+| `aud` | The executor it is for. Required, and compared before the times | An issuer that signs tokens for several services with one key set makes tokens that are good here too |
+| `iss`, `iat`, `exp` | In place of `issuer`, `not_before`, `expires`. At most 600 seconds apart. No slack on `exp`, 30 seconds on `iat` | Common issuers write these names and no others |
+| `cnf.jkt` | The hash of the session's public key (RFC 7638) | Whoever copies a ticket can use it until it expires |
+
+`proof.signature` is over these lines, joined with a newline, none at the end: `executor-request-v1`, `aud`, `request_id`, `trace_id`, `command.digest`, the SHA-256 of the ticket's text
+and the SHA-256 of `approvals` (RFC 8785), the last two in hex. It is base64url of the 64 bytes `r` and `s`. The hash of `proof.jwk` has to be `cnf.jkt`.
+
+- The two algorithms are fixed by this spec. A verifier never takes one from the message: another `alg`, or a `crit` header, makes the ticket invalid.
+- The executor checks signatures with the issuer's public keys, which it keeps. It never asks the issuer about a session. Keys that could not be renewed for a day no longer count.
+- An agent's session is cut off at the issuer. What it holds ends with `exp`, so keep that short.
+
+An 0.3 core still reads the object form in an old log, but does not accept it with `"spec_version":"0.3"`.
+
 ### Agents
 | | Directed | Autonomous |
 |---|---|---|
@@ -167,6 +192,34 @@ short for that reason. For a `one_way` command the window is never more than the
 A target that gets either rule should have a group as its owner: a person who owns it alone has nobody else to ask.
 In 0.2 one approval is enough, and it may come from the person behind the request.
 
+### Rule book
+A person who owns the platform can say beforehand what needs no approval of its own. They sign rules, not single commands. All rules are in one **rule book**:
+- One text, signed as a whole by a person with `security_key` presence, in a signature context of its own, so that no approval passes for a book and no book for an approval. What the person reads is what
+  is signed, or is made from it by a program that they trust, never by the one who proposes it.
+- It has a `version`, counted up, the hash of the book before it, and a first and last day.
+- It says how much **proof** each stretch of **risk** needs, which kinds of risk need more or always a person, and how far directed and autonomous agents may go.
+- Each rule names one command class, its targets one by one, the agents, for whom they may act, the preconditions a command must carry, the highest risk, and how many a day. No wildcards.
+
+**In force** is the newest book that a person has not taken back. If its signature is wrong, its days are over, it does not follow the book before it, or a book that was in force
+before is missing or has changed, then no rule counts, and no older book takes its place. No agent puts a book in force. A person can take the newest one back and can stop everything, without an agent.
+
+A request names the book its author has read and the rule it means, in place of an approval:
+```json
+{"approvals":[{"book":"sha256:…","rule":"restarts"}]}
+```
+It counts as an approval when all of these hold: the ticket is signed; that book is in force; the rule covers the class, target, agent, `on_behalf_of` and preconditions; the class is not `one_way`; the
+risk is within the rule and the agent's kind; there is as much proof as the book wants for that risk and for each of its kinds; and the rule has a place left today. The use then has the id
+`RULE/DAY/PLACE@book-VERSION-HASH`, for example `restarts/2026-12-19/2@book-4-…`. It goes into `approval_ids` and is used up by `intent` like any other. `RULE/DAY/PLACE` is unique across books, so a new book does not
+start the count again. Days are UTC. An executor whose clock is behind its own log takes no rule.
+
+**Score.** `risk` is 0 to 100. `proof` is `F`, `D`, `C`, `B`, `A` or `S`, from none to the best. `kinds` names the kinds of risk; one that the book has no line for needs a person. The scorer gets the command, what the
+ticket says of the agent, and the book. **It gets nothing else from the request, and a score in a request counts for nothing.** A score is for one command digest and one book, and is at most 300 seconds old. No score: no rule counts.
+
+**A refusal names the way.** When a rule refuses for too little proof, the decision lists up to three things in `would_allow` that would open the way, each something an agent can do.
+
+The executor holds a core of targets that no rule covers, in its own code: whatever would let an agent change the executor, its policy, or who may do what. For a change of files this is decided on the full old and new trees,
+not on a list from the client or on names after a rename.
+
 ### Preconditions
 | New in `command` | Meaning | Without it |
 |---|---|---|
@@ -207,6 +260,8 @@ and a `rule` (a stable name for machines).
 |---|---|---|
 | `approval_ids` | The approvals an allow relied on. One in 0.2 | A request may carry several, and nobody can tell which are used up |
 | `approval_from` | Who has to approve: a person or a group. Required with `approval_ids` and on `approval.missing` | The client does not know whom to ask, and after a target changes hands nobody can tell whether the right person said yes |
+| `score` | `risk`, `proof`, `kinds`. Required when a rule was used | Nobody can tell later why it needed no person |
+| `would_allow` | On a `defer`, up to three things that would open the way | The agent can only ask a person |
 | `authority` | Why it is them: `target_owner`, `platform_default` (no recorded owner) or `agent_owner` (an agent owns the target). Required with `approval_from` | Targets that nobody has given an owner cannot be found, because they are in no list |
 | `executor_reasons` | Every reason that applies, from [the table above](#when-the-executor-is-required). Required on an allow. No `one_way` in the list means policy declared the class `reversible` | After policy changes, nobody can tell whether a command was treated as a one-way door when it ran |
 | `policy_version` | The policy the core decided under, owners included | The same request gets two verdicts and nobody can tell a policy change from a bug |
@@ -218,7 +273,8 @@ Order of rules, first match wins:
    command -> `defer` (`digest.mismatch`). Never an allow.
 3. Ticket missing, badly signed, not yet valid, expired, or its scope lacks the command's class; or an agent's ticket
    without a known `subject_kind`, without `owner` or `on_behalf_of`, or `directed` with `on_behalf_of` `null` -> `deny` (`ticket.*`).
-4. Elevated or `one_way` class with no valid approval -> `defer` (`approval.missing`).
+   A signed ticket: also another audience, or a request that the ticket's own session did not sign.
+4. Elevated or `one_way` class with no valid approval -> `defer` (`approval.missing`). A use of a rule counts as an approval, except for `one_way`.
 5. Otherwise -> `allow`.
 
 ## What is proved, and what is not
@@ -228,7 +284,7 @@ The decision core's specification is written in a proof assistant. These are che
 - An unreadable line is never allowed.
 - The rules are not vacuous: a ticketed plain command, and a ticketed approved elevated command, are allowed.
 
-Not proved today: anything 0.2 adds (one-way doors, single use, freshness, agent kinds, owners and groups); that the compiled program
+Not proved today: anything 0.2 and 0.3 add (signed tickets, the rule book, one-way doors, single use, freshness, agent kinds, owners and groups); that the compiled program
 implements that specification; signature and digest checking (the spec takes "ticket is valid" and "approval is valid"
 as inputs computed outside); and anything about the executor, which is ordinary code.
 The intended contract of the compiled core is that its only system calls are reads of standard input and writes of
@@ -322,6 +378,8 @@ Checked by [`tools/check_examples.py`](tools/check_examples.py):
 - the approval used is in the request, covers that digest, was granted to this subject, is from a person who is
   `approval_from` or acted for it, had not expired when the command started, and was fresh if `one_way`;
 - an `approval_id` is used by one `intent` only;
+- a signed ticket names its algorithm and lives 600 seconds at most, and `proof` was made with the key it names;
+- a use of a rule is of the book and rule in the request, of the day of the decision, has a `score`, and is not for a `one_way` command;
 - `observed` equals `expect` for every precondition before `started`;
 - a crash at `started` is recorded as `unknown`, and only an `unknown` is reconciled;
 - messages are within the size limit.
@@ -329,13 +387,14 @@ Checked by [`tools/check_examples.py`](tools/check_examples.py):
 Not checkable from the messages at all:
 - signatures, that the issuer set the ticket's fields and not the agent, that `on_behalf_of` is who really asked, and that people were in the groups it names;
 - that `presence` really happened;
+- that the book was in force, that the rule covers the command, and that the score is right;
 - that `executor_reasons`, `approval_from` and `authority` are right, and that no approval was needed when there was none (all need the policy);
 - that no credential is in the record;
 - that each record was flushed before the next step, and that `reconciled` rests on a real check of the target.
 
 ## Open points
 1. Approvals: is 900 seconds the right limit for a fresh one?
-2. Approvals: for a target that an agent owns, is the person answerable for the agent the right one to approve?
+2. Rule book: does its text need one form for everybody, or is it enough that its hash is in the log and the text is kept?
 3. Agents: may a directed agent start another agent, and what does the new one inherit?
 4. Agents and groups: when a person leaves, or revokes an agent, does anything take back open tickets and approvals
    before they expire?
@@ -348,7 +407,7 @@ Not checkable from the messages at all:
    down, and how is that person recorded?
 10. Records: how is an unreadable request recorded, is a stop recorded in the chain, and how does the chain go on after
     a crash that left half a line?
-11. From 0.1: signature scheme and key distribution for issuers.
+11. Signature scheme for approvals and for the rule book (0.3 fixes those of tickets and requests).
 12. From 0.1: whether `argv` is free-form or each class fixes a template with typed parameters (safer, more work).
 13. From 0.1: how long `request_id` and `approval_id` are remembered.
 

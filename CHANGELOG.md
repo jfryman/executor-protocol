@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3 (draft, 2026-12-24)
+
+Only adds. An 0.3 core reads 0.2 messages.
+
+### New
+- **Signed ticket**: `ticket` is a compact JWS (`EdDSA`) with `aud`, `iss`, `iat`, `exp` and the hash of the session's key. `proof`: the session signs the request (`ES256`). A copied ticket is worth nothing to anyone else.
+- **Rule book**: a person signs rules beforehand, all in one versioned text. A request names the book and the rule in place of an approval. Never for `one_way`.
+- Decision: `score`, `would_allow`.
+- `schema/ticket.schema.json`, 16 examples.
+
+### Decided
+- A target that an agent owns: the person answerable for the agent approves (open point 2 of 0.2).
+- Reserved since 0.2 and still so: an approver of kind `policy`. A rule is a person's word given beforehand, not a policy that approves.
+
 ## 0.2 (draft, 2026-12-22)
 
 0.2 breaks 0.1, which is allowed before 1.0. A 0.1 program cannot read 0.2 approvals or audit records.

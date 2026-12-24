@@ -13,7 +13,7 @@
 
 ## Canonical document
 
-- [`SPEC.md`](../SPEC.md) - Executor protocol version 0.2 draft: messages, rules, audit phases, open points.
+- [`SPEC.md`](../SPEC.md) - Executor protocol version 0.3 draft: messages, signed tickets, rule book, rules, audit phases, open points.
 - [`CHANGELOG.md`](../CHANGELOG.md) - What changed between draft versions.
 - [`schema/`](../schema/) - JSON Schema per message: what a writer of this version may write.
 - [`examples/`](../examples/README.md) - Valid and invalid stories, with the expected result of each.

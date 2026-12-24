@@ -19,6 +19,9 @@ command digests and the chain are real.
 | `group-owner` | A household owns the target. One member's agent asks, another member approves |
 | `refused-not-a-member` | The approver acted for another group, so the request is deferred |
 | `refused-other-agent` | The approval was granted to another agent, so the request is deferred |
+| `signed-ticket` | 0.3: the ticket is a signed text, and the session signs the request |
+| `by-rule` | 0.3: the same command twice, let through by a rule of the rule book. Two places of the day |
+| `refused-by-rule` | 0.3: too much risk for how little is proved. The decision names what would open the way |
 | `unknown-kind-newer-version` | A record from a later version. Kept and flagged |
 
 Each file in `invalid/` is a valid story with one thing wrong. [`expected.json`](expected.json) says which errors each

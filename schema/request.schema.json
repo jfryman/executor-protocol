@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:executor-protocol:request",
   "title": "Action request",
-  "description": "What an 0.2 client may send.",
+  "description": "What an 0.2 or 0.3 client may send.",
   "type": "object",
   "required": [
     "spec_version",
@@ -35,7 +35,15 @@
       "pattern": "^[0-9a-f]{16}$"
     },
     "ticket": {
-      "$ref": "#/$defs/ticket"
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/$defs/signed_ticket"
+      },
+      "else": {
+        "$ref": "#/$defs/ticket"
+      }
     },
     "command": {
       "$ref": "#/$defs/command"
@@ -43,7 +51,17 @@
     "approvals": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/approval"
+        "if": {
+          "required": [
+            "book"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/rule_use"
+        },
+        "else": {
+          "$ref": "#/$defs/approval"
+        }
       }
     },
     "plan_id": {
@@ -53,6 +71,9 @@
     "step": {
       "type": "integer",
       "minimum": 1
+    },
+    "proof": {
+      "$ref": "#/$defs/proof"
     }
   },
   "$defs": {
@@ -424,6 +445,116 @@
           "presence"
         ]
       }
+    },
+    "signed_ticket": {
+      "description": "A compact JWS. What is in it: ticket.schema.json.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+    },
+    "proof": {
+      "type": "object",
+      "required": [
+        "alg",
+        "jwk",
+        "signature"
+      ],
+      "properties": {
+        "alg": {
+          "enum": [
+            "ES256"
+          ]
+        },
+        "jwk": {
+          "type": "object",
+          "required": [
+            "kty",
+            "crv",
+            "x",
+            "y"
+          ],
+          "properties": {
+            "kty": {
+              "const": "EC"
+            },
+            "crv": {
+              "const": "P-256"
+            },
+            "x": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "y": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "rule_use": {
+      "type": "object",
+      "required": [
+        "book",
+        "rule"
+      ],
+      "properties": {
+        "book": {
+          "$ref": "#/$defs/digest"
+        },
+        "rule": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,23}$"
+        }
+      },
+      "additionalProperties": false
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "spec_version": {
+            "const": "0.2"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "ticket": {
+            "$ref": "#/$defs/ticket"
+          },
+          "approvals": {
+            "items": {
+              "$ref": "#/$defs/approval"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "spec_version": {
+            "const": "0.3"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "proof"
+        ],
+        "properties": {
+          "ticket": {
+            "$ref": "#/$defs/signed_ticket"
+          }
+        }
+      }
+    }
+  ]
 }

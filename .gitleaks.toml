@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "2026-12-24, pipthefox: the signed tickets in examples/ are made by tools/make_examples.py. Their signature is the word sig-placeholder, so nobody can use one. Only tokens with that signature are left out."
+targetRules = ["jwt"]
+regexTarget = "match"
+regexes = ['''\.c2lnLXBsYWNlaG9sZGVy''']

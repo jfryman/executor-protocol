@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:executor-protocol:ticket",
+  "title": "Ticket claims",
+  "description": "What a signed ticket says, once its signature is known to be good. Claims that are not listed are ignored.",
+  "type": "object",
+  "required": [
+    "iss",
+    "aud",
+    "iat",
+    "exp",
+    "run_id",
+    "subject",
+    "subject_kind",
+    "owner",
+    "on_behalf_of",
+    "scope",
+    "cnf"
+  ],
+  "properties": {
+    "iss": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aud": {
+      "type": "string",
+      "minLength": 1
+    },
+    "iat": {
+      "$ref": "#/$defs/time"
+    },
+    "exp": {
+      "$ref": "#/$defs/time"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "subject": {
+      "type": "string",
+      "pattern": "^agent:."
+    },
+    "subject_kind": {
+      "enum": [
+        "directed",
+        "autonomous"
+      ]
+    },
+    "owner": {
+      "$ref": "#/$defs/human"
+    },
+    "on_behalf_of": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/human"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "groups": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/group"
+      }
+    },
+    "scope": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "cnf": {
+      "type": "object",
+      "required": [
+        "jkt"
+      ],
+      "properties": {
+        "jkt": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "subject_kind": {
+            "const": "directed"
+          }
+        },
+        "required": [
+          "subject_kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "on_behalf_of"
+        ],
+        "properties": {
+          "on_behalf_of": {
+            "$ref": "#/$defs/human"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "subject_kind": {
+            "const": "autonomous"
+          }
+        },
+        "required": [
+          "subject_kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "groups": false
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "time": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "human": {
+      "type": "string",
+      "pattern": "^human:."
+    },
+    "group": {
+      "type": "string",
+      "pattern": "^group:."
+    }
+  }
+}

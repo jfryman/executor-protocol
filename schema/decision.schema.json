@@ -90,6 +90,50 @@
     },
     "decided_at": {
       "$ref": "#/$defs/time"
+    },
+    "score": {
+      "description": "What the scorer made of the command, when a rule was asked.",
+      "type": "object",
+      "required": [
+        "risk",
+        "proof",
+        "kinds"
+      ],
+      "properties": {
+        "risk": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "proof": {
+          "enum": [
+            "F",
+            "D",
+            "C",
+            "B",
+            "A",
+            "S"
+          ]
+        },
+        "kinds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "would_allow": {
+      "description": "On a defer: up to three things that would open the way.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
     }
   },
   "dependentRequired": {
@@ -180,6 +224,20 @@
         "required": [
           "approval_ids"
         ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "would_allow"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "const": "defer"
+          }
+        }
       }
     }
   ],
