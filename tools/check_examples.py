@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCHEMAS = {n: json.loads((ROOT / f"schema/{n}.schema.json").read_text()) for n in ("request", "ticket", "stop", "decision", "audit")}
 REGISTRY = Registry().with_resources((s["$id"], Resource.from_contents(s)) for s in SCHEMAS.values())
 PHASES = ["intent", "issued", "started", "finished", "reconciled"]
-MAX_BYTES, FRESH_SECONDS, KNOWN_MINOR, LONGEST_TICKET = 4096, 900, 3, 600
+MAX_BYTES, FRESH_SECONDS, KNOWN_MINOR, LONGEST_TICKET, LONGEST_WAIT = 4096, 900, 3, 600, 60
 KINDS = {"kind", "presence", "canon", "subject_kind", "phase", "no_lease_reason", "not_run_reason", "recovery", "outcome", "executor_reasons", "authority"}
 
 
@@ -100,6 +100,8 @@ def check_allowed(request, decision):
     wanted = decision.get("approval_ids", [])
     named = [a for a in request["approvals"] if "book" in a]
     if wanted and named:
+        if len(request["approvals"]) != 1:
+            errors.add("rule: something beside it in approvals")
         return errors | check_rule_use(named, wanted, decision), [{"approval_id": wanted[0].partition("@")[0], "rule": True}]
     approvals = [a for a in request["approvals"] if a.get("approval_id") in wanted]
     if len(approvals) != len(wanted):
@@ -114,7 +116,7 @@ def check_rule_use(named, wanted, decision):
     errors, place = set(), re.fullmatch(r"([a-z][a-z0-9-]*)/(\d{4}-\d{2}-\d{2})/([1-9]\d*)@book-([1-9]\d*)-([0-9a-f]{64})", wanted[0])
     if len(named) != 1 or len(wanted) != 1 or not place or (place[1], "sha256:" + place[5]) != (named[0]["rule"], named[0]["book"]):
         errors.add("rule: the use is not of the book and the rule in the request")
-    elif place[2] != time.strftime("%Y-%m-%d", time.gmtime(decision["decided_at"])):
+    elif place[2] not in (time.strftime("%Y-%m-%d", time.gmtime(decision["decided_at"] - before)) for before in (0, LONGEST_WAIT)):
         errors.add("rule: a place of another day")
     if "one_way" in decision["executor_reasons"]:
         errors.add("approval: one_way needs a person")

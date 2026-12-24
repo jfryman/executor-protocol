@@ -6,3 +6,11 @@ description = "2026-12-24, pipthefox: the signed tickets in examples/ are made b
 targetRules = ["jwt"]
 regexTarget = "match"
 regexes = ['''\.c2lnLXBsYWNlaG9sZGVy''']
+
+[[allowlists]]
+description = "2026-12-24, pipthefox: vectors/signed-request.json has one ticket with a real signature, for implementers. Its keys were thrown away when it was made, and it ran out on 2026-12-19."
+targetRules = ["jwt"]
+condition = "AND"
+paths = ['''^vectors/signed-request\.json$''']
+regexTarget = "match"
+regexes = ['''^"?eyJhbGciOiJFZERTQSIsImtpZCI6ImtleS0xIn0\.''']

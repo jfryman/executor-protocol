@@ -187,6 +187,10 @@ def signed_and_ruled():
     story = by_rule(signed("req-1", RESTART, RULE), place(1))
     by_rule(signed("req-2", RESTART, RULE), place(2), T0 + 142, story).write("valid/by-rule")
 
+    # The place was taken at 23:59:50, and the decision came at 0:00:05.
+    midnight = (T0 // 86400 + 1) * 86400
+    by_rule(signed("req-1", RESTART, RULE, iat=midnight - 60, exp=midnight + 240), place(3), midnight + 5).write("valid/rule-around-midnight")
+
     # The rule is there, but this one is too risky for how little is proved. The answer says what would open the way.
     story = Story("0.3")
     story.ask(signed("req-1", RESTART, RULE), "defer", "approval.missing", "book 4, rule restarts: risk 52 needs proof B, and there is D", T0 + 42, ["boundary"],
@@ -201,6 +205,7 @@ def wrong_ticket_or_rule():
                         ("ticket-alg-none", signed("req-1", APPLY, given, head={"alg": "none"})),
                         ("ticket-too-long", signed("req-1", APPLY, given, exp=T0 + 3600)),
                         ("ticket-without-audience", signed("req-1", APPLY, given, aud="")),
+                        ("ticket-for-two-executors", signed("req-1", APPLY, given, aud=["executor", "executor-2"])),
                         ("ticket-expired", signed("req-1", APPLY, given, iat=T0 - 600, exp=T0 - 300))):
         run(asked, story=Story("0.3")).write("invalid/" + name)
     asked = signed("req-1", APPLY, given)
@@ -211,6 +216,7 @@ def wrong_ticket_or_rule():
 
     asked = signed("req-1", RESTART, RULE)
     by_rule(signed("req-2", RESTART, RULE), place(1), T0 + 142, by_rule(asked, place(1))).write("invalid/rule-place-used-twice")
+    by_rule(signed("req-1", RESTART, RULE, approval(RESTART, "a-62", T0 + 10, T0 + 900)), place(1)).write("invalid/rule-beside-an-approval")
     by_rule(asked, place(1, book=fake_hash("rule book 3"))).write("invalid/rule-of-another-book")
     by_rule(asked, place(1, rule="merges")).write("invalid/rule-not-the-named-one")
     by_rule(asked, place(1, day="2026-12-20")).write("invalid/rule-place-of-tomorrow")

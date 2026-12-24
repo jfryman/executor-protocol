@@ -56,3 +56,12 @@ Chosen while drafting, open to review:
 - The session's key is named by its hash in the ticket, so the executor needs no list of sessions.
 - The text form of the book is left open. One implementation uses lines of plain ASCII without comments, one way to write each.
 - Left out: a rule that covers `one_way` commands. Make it a two-way step first, or ask.
+
+From a second reading as someone who builds another implementation (2026-12-24):
+
+- An executor that takes signed tickets refuses the object form from any version. Reading 0.2 requests would have let whoever holds no key call itself 0.2.
+- `aud` is one string and belongs to one log. Replay to a second executor is stopped by nothing else.
+- What the session doesn't sign is listed. `spec_version` is among it, so it must decide nothing.
+- Two implementations could have disagreed on: extra preconditions, a rule beside an approval, the last day of a book, the day of a place around midnight, and the bytes under `proof.signature`. Each now has one answer.
+- The book names the files behind a score by hash: they decide as much as the weights do.
+- `vectors/signed-request.json` has real signatures, made once with keys that were thrown away. The examples keep placeholders, because they are generated anew in CI.

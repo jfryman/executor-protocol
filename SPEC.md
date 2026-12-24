@@ -28,7 +28,7 @@ decision. Times are integer seconds since the Unix epoch, UTC.
 - A major version may change or remove fields or the order of the rules. A decision core answers a request whose
   major version it does not implement with `defer`, rule `version.unsupported`. It never guesses.
 - A decision and an audit record carry the `spec_version` they were written under, which may differ from the request's.
-- Before 1.0, any version may break. 0.2 did. 0.3 does not: it reads 0.2 messages, and an 0.2 core refuses what is new in 0.3.
+- Before 1.0, any version may break. 0.2 did. 0.3 does not: it reads 0.2 records, and an 0.2 core refuses what is new in 0.3. Whether a *request* of 0.2 is still taken: [Signed ticket and proof](#signed-ticket-and-proof).
 
 ### Unknown kinds
 Some fields name a kind from a fixed list: `subject_kind`, `approver.kind`, `presence`, `covers.kind`, `covers.canon`,
@@ -116,18 +116,34 @@ An 0.3 client sends the ticket as the issuer signed it, and signs the request it
 
 | Claim | Meaning | Without it |
 |---|---|---|
-| `aud` | The executor it is for. Required, and compared before the times | An issuer that signs tokens for several services with one key set makes tokens that are good here too |
+| `aud` | The executor it is for: one string, never a list. Required, and compared before the times. **Each log has an `aud` of its own** | An issuer that signs tokens for several services with one key set makes tokens that are good here too |
 | `iss`, `iat`, `exp` | In place of `issuer`, `not_before`, `expires`. At most 600 seconds apart. No slack on `exp`, 30 seconds on `iat` | Common issuers write these names and no others |
 | `cnf.jkt` | The hash of the session's public key (RFC 7638) | Whoever copies a ticket can use it until it expires |
 
-`proof.signature` is over these lines, joined with a newline, none at the end: `executor-request-v1`, `aud`, `request_id`, `trace_id`, `command.digest`, the SHA-256 of the ticket's text
-and the SHA-256 of `approvals` (RFC 8785), the last two in hex. It is base64url of the 64 bytes `r` and `s`. The hash of `proof.jwk` has to be `cnf.jkt`.
+`proof.signature` is over these seven lines in UTF-8, joined with a newline, none at the end:
+
+1. `executor-request-v1`
+2. `aud`, as in the ticket
+3. `request_id`, which has no control characters
+4. `trace_id`
+5. `command.digest`, as in the request, with its `sha256:`
+6. the SHA-256 of the ticket's text, 64 lowercase hex digits
+7. the SHA-256 of `approvals`, the whole list written with RFC 8785, 64 lowercase hex digits
+
+It is base64url of the 64 bytes `r` and `s`, not DER. `proof.jwk` has exactly `kty`, `crv`, `x` and `y`, and its hash has to be `cnf.jkt`. Base64url is without padding everywhere, in the one spelling
+that encoding gives. [`vectors/signed-request.json`](vectors/signed-request.json) has one request with real signatures and the seven lines, to test against.
+
+**What is not signed:** `spec_version`, `type`, `span_id`, `plan_id`, `step` and any field that this spec doesn't know. They decide nothing, and in the log they are only what the sender said.
 
 - The two algorithms are fixed by this spec. A verifier never takes one from the message: another `alg`, or a `crit` header, makes the ticket invalid.
+- `kid` in the header names one of the issuer's keys. None, an unknown one, or two keys with that name: invalid. A key or an address in the header (`jwk`, `jku`, `x5c`) counts for nothing.
+- The header and the claims are JSON in which no name appears twice, and the times are whole numbers. Anything else is invalid, because two readers could take it for two tickets.
+- Two executors with logs of their own never share an `aud`. The second one's log doesn't know the `request_id`, so nothing else would stop a request that is sent on to it.
 - The executor checks signatures with the issuer's public keys, which it keeps. It never asks the issuer about a session. Keys that could not be renewed for a day no longer count.
 - An agent's session is cut off at the issuer. What it holds ends with `exp`, so keep that short.
 
-An 0.3 core still reads the object form in an old log, but does not accept it with `"spec_version":"0.3"`.
+**No way back to the object form.** An executor that takes signed tickets refuses a request with the object form, whatever `spec_version` it names. Otherwise whoever holds no key would call itself 0.2.
+The object form is read in old logs only.
 
 ### Agents
 | | Directed | Autonomous |
@@ -196,9 +212,10 @@ In 0.2 one approval is enough, and it may come from the person behind the reques
 A person who owns the platform can say beforehand what needs no approval of its own. They sign rules, not single commands. All rules are in one **rule book**:
 - One text, signed as a whole by a person with `security_key` presence, in a signature context of its own, so that no approval passes for a book and no book for an approval. What the person reads is what
   is signed, or is made from it by a program that they trust, never by the one who proposes it.
-- It has a `version`, counted up, the hash of the book before it, and a first and last day.
+- It has a `version`, counted up, the hash of the book before it, a first day, and the day on which it ends: at its first second, UTC, so that day is not in it.
 - It says how much **proof** each stretch of **risk** needs, which kinds of risk need more or always a person, and how far directed and autonomous agents may go.
-- Each rule names one command class, its targets one by one, the agents, for whom they may act, the preconditions a command must carry, the highest risk, and how many a day. No wildcards.
+- Each rule has a name (`[a-z][a-z0-9-]{0,23}`) and says one command class, its targets one by one, the agents, for whom they may act, the preconditions a command must carry, the highest risk, and how many a day. No wildcards.
+- It names by its hash every other file that the scorer reads to weigh a command, for example a list of what each place is. Whoever can change such a file can make any risk smaller.
 
 **In force** is the newest book that a person has not taken back. If its signature is wrong, its days are over, it does not follow the book before it, or a book that was in force
 before is missing or has changed, then no rule counts, and no older book takes its place. No agent puts a book in force. A person can take the newest one back and can stop everything, without an agent.
@@ -207,13 +224,25 @@ A request names the book its author has read and the rule it means, in place of 
 ```json
 {"approvals":[{"book":"sha256:…","rule":"restarts"}]}
 ```
-It counts as an approval when all of these hold: the ticket is signed; that book is in force; the rule covers the class, target, agent, `on_behalf_of` and preconditions; the class is not `one_way`; the
-risk is within the rule and the agent's kind; there is as much proof as the book wants for that risk and for each of its kinds; and the rule has a place left today. The use then has the id
-`RULE/DAY/PLACE@book-VERSION-HASH`, for example `restarts/2026-12-19/2@book-4-…`. It goes into `approval_ids` and is used up by `intent` like any other. `RULE/DAY/PLACE` is unique across books, so a new book does not
-start the count again. Days are UTC. An executor whose clock is behind its own log takes no rule.
+`book` is the SHA-256 of the signed bytes. It counts as an approval when all of these hold:
+
+- it is the only thing in `approvals`, and the ticket is signed;
+- that book is in force;
+- the rule covers the class, target, agent and `on_behalf_of`, and the command has exactly the rule's preconditions, none more and none fewer;
+- the class is not `one_way`;
+- the risk is at most the rule's and at most that of the agent's kind;
+- there is as much proof as the book wants for that risk and for each of its kinds. "Up to 40" includes 40, and above the last stretch a person is asked;
+- the rule has a place left today.
+
+The use then has the id `RULE/DAY/PLACE@book-VERSION-HASH`, for example `restarts/2026-12-19/2@book-4-…`: `DAY` is the UTC day on which the place is taken, `PLACE` a number from 1 to what the rule has a day, `HASH` that of the
+book in hex without `sha256:`. It goes into `approval_ids` and is used up by `intent` like any other. `RULE/DAY/PLACE` is unique across books, so a new book does not start the count again. It is taken last, at most 60 seconds
+before `decided_at`, so around midnight it can be the day before. For the limits on time it is an approval given at `decided_at`. An executor whose clock is behind its own log takes no rule.
+
+**Looked at twice.** A score can take a while. After it, before a place is taken, the executor looks again: the ticket has not run out, the same book is in force, nothing is stopped. It looks at the book once more before a
+credential is given out.
 
 **Score.** `risk` is 0 to 100. `proof` is `F`, `D`, `C`, `B`, `A` or `S`, from none to the best. `kinds` names the kinds of risk; one that the book has no line for needs a person. The scorer gets the command, what the
-ticket says of the agent, and the book. **It gets nothing else from the request, and a score in a request counts for nothing.** A score is for one command digest and one book, and is at most 300 seconds old. No score: no rule counts.
+ticket says of the agent, and the book. **It gets nothing else from the request, and a score in a request counts for nothing.** A score is for one command digest and one book, was made with the files that the book names, and is at most 300 seconds old. No score: no rule counts.
 
 **A refusal names the way.** When a rule refuses, the decision lists up to three things in `would_allow` that would open the way, each something an agent can do: more proof, less risk, or splitting a change so that
 the ordinary part goes by itself. When only a person can open it, `would_allow` is absent and `reason` says so.
@@ -380,7 +409,7 @@ Checked by [`tools/check_examples.py`](tools/check_examples.py):
   `approval_from` or acted for it, had not expired when the command started, and was fresh if `one_way`;
 - an `approval_id` is used by one `intent` only;
 - a signed ticket names its algorithm and lives 600 seconds at most, and `proof` was made with the key it names;
-- a use of a rule is of the book and rule in the request, of the day of the decision, has a `score`, and is not for a `one_way` command;
+- a use of a rule is of the book and rule in the request, with nothing beside it, of the day of the decision or up to 60 seconds before, has a `score`, and is not for a `one_way` command;
 - `observed` equals `expect` for every precondition before `started`;
 - a crash at `started` is recorded as `unknown`, and only an `unknown` is reconciled;
 - messages are within the size limit.
