@@ -215,7 +215,8 @@ start the count again. Days are UTC. An executor whose clock is behind its own l
 **Score.** `risk` is 0 to 100. `proof` is `F`, `D`, `C`, `B`, `A` or `S`, from none to the best. `kinds` names the kinds of risk; one that the book has no line for needs a person. The scorer gets the command, what the
 ticket says of the agent, and the book. **It gets nothing else from the request, and a score in a request counts for nothing.** A score is for one command digest and one book, and is at most 300 seconds old. No score: no rule counts.
 
-**A refusal names the way.** When a rule refuses for too little proof, the decision lists up to three things in `would_allow` that would open the way, each something an agent can do.
+**A refusal names the way.** When a rule refuses, the decision lists up to three things in `would_allow` that would open the way, each something an agent can do: more proof, less risk, or splitting a change so that
+the ordinary part goes by itself. When only a person can open it, `would_allow` is absent and `reason` says so.
 
 The executor holds a core of targets that no rule covers, in its own code: whatever would let an agent change the executor, its policy, or who may do what. For a change of files this is decided on the full old and new trees,
 not on a list from the client or on names after a rename.
