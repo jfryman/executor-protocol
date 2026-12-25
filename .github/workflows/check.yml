@@ -21,6 +21,8 @@ jobs:
         run: python3 tools/check_examples.py
       - name: The chain verifies
         run: python3 tools/verify_chain.py examples/valid/*.jsonl
+      - name: The request with real signatures verifies
+        run: python3 tools/check_vector.py
       - name: The committed examples are the generated ones
         run: |
           python3 tools/make_examples.py

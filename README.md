@@ -2,7 +2,7 @@
 
 A shared, language-neutral specification for requests, decisions, and audit records between an agent client, a decision core, and a privileged executor.
 
-**This is a v0 draft.** `SPEC.md` specifies version `0.2`; it is not a stability promise or a claim that an implementation exists. Before version 1.0, any part of the protocol may change.
+**This is a v0 draft.** `SPEC.md` specifies version `0.3`; it is not a stability promise or a claim that an implementation exists. Before version 1.0, any part of the protocol may change.
 
 The draft defines JSON Lines messages with version negotiation, W3C trace identifiers, short-lived tickets for directed and autonomous agents, single-use approvals by a person, one-way doors, ordered decision rules, and a chained audit record for each phase of a command. It also states which properties have been proved of a decision-core specification and which remain unproved.
 

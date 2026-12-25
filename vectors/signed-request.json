@@ -1,0 +1,81 @@
+{
+ "about": "One signed request. Its two private keys were thrown away when it was made. SPEC.md, \"Signed ticket and proof\".",
+ "at": 1797690042,
+ "issuer": "https://issuer.example",
+ "audience": "executor-1",
+ "issuer_keys": [
+  {
+   "kid": "key-1",
+   "kty": "OKP",
+   "crv": "Ed25519",
+   "x": "pvpK4rjsK7SlRech7AQHY3HkXo234d6vQC0wr4LaRz8"
+  }
+ ],
+ "claims": {
+  "iss": "https://issuer.example",
+  "aud": "executor-1",
+  "iat": 1797690000,
+  "exp": 1797690300,
+  "run_id": "r-7c1e",
+  "subject": "agent:alpha",
+  "subject_kind": "autonomous",
+  "owner": "human:jo",
+  "on_behalf_of": null,
+  "scope": [
+   "app.restart"
+  ],
+  "cnf": {
+   "jkt": "0N6dHECUfy6BujSS0KW4c5Sc1BfZU_iTi8kOT-jQKOw"
+  }
+ },
+ "signed_lines": [
+  "executor-request-v1",
+  "executor-1",
+  "req-1",
+  "4bf92f3577b34da6a3ce929d0e0e4736",
+  "sha256:1102d5608d4a6567de0b1d3f19b23937bc296e7b6e7c88a93fbfa685033232e6",
+  "48942475c35e1f7002cd9aa8a701018c968e8096e44deddfa8f8463371d5fd37",
+  "5a8d4f060dc78d0b653659db73bf36f1ee26e402645e01a5cc87407fce009709"
+ ],
+ "request": {
+  "spec_version": "0.3",
+  "type": "action",
+  "request_id": "req-1",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "span_id": "00f067aa0ba902b7",
+  "ticket": "eyJhbGciOiJFZERTQSIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIiwiYXVkIjoiZXhlY3V0b3ItMSIsImlhdCI6MTc5NzY5MDAwMCwiZXhwIjoxNzk3NjkwMzAwLCJydW5faWQiOiJyLTdjMWUiLCJzdWJqZWN0IjoiYWdlbnQ6YWxwaGEiLCJzdWJqZWN0X2tpbmQiOiJhdXRvbm9tb3VzIiwib3duZXIiOiJodW1hbjpqbyIsIm9uX2JlaGFsZl9vZiI6bnVsbCwic2NvcGUiOlsiYXBwLnJlc3RhcnQiXSwiY25mIjp7ImprdCI6IjBONmRIRUNVZnk2QnVqU1MwS1c0YzVTYzFCZlpVX2lUaThrT1QtalFLT3cifX0.39u6XBpOOnpzBzr2Wklk9lwFzmEJiXNvPgMGthuQcWy8syYu4tlF_S0gZOHj7z6JZkPPSs15P6YXPBDquJqlCg",
+  "command": {
+   "class": "app.restart",
+   "argv": [
+    "tool",
+    "restart",
+    "web"
+   ],
+   "target": "env/staging",
+   "preconditions": [
+    {
+     "check": "backup.verified",
+     "expect": true
+    }
+   ],
+   "canon": "v1",
+   "digest": "sha256:1102d5608d4a6567de0b1d3f19b23937bc296e7b6e7c88a93fbfa685033232e6"
+  },
+  "approvals": [
+   {
+    "rule": "restarts",
+    "book": "sha256:717b5c78c7b84cbde555d946d49e0aa2afabaa9916096dc921c43cf2d1638f0f"
+   }
+  ],
+  "proof": {
+   "alg": "ES256",
+   "jwk": {
+    "crv": "P-256",
+    "kty": "EC",
+    "x": "AWaN2xhb3pNshfx2hGjNF9Qq6vpP6shVj-3j6SJzyCc",
+    "y": "adLXVBmtfy0JbpCh0R6mjrn7tPa_CJucalR8VeZZL7M"
+   },
+   "signature": "c6iGmyFojDpyJGMT3XDQyIkXuaHwXSz1dvMWGa5hXC54ha-7ji34oxyFNUO8ooFPCuIG3dLWdnLqFOlJGF1Vaw"
+  }
+ }
+}

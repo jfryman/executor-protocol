@@ -5,6 +5,7 @@ Usage: make_examples.py     then look at `git diff`; CI fails if the committed f
 
 Every invalid example is a valid story with one thing wrong; the comment says which.
 """
+import base64
 import copy
 import hashlib
 import json
@@ -42,9 +43,9 @@ class Story:
         self.lines.append(line)
 
     def ask(self, request, verdict, rule, reason, at, reasons=None, approval=None, ask_whom=None,
-            authority="target_owner"):
+            authority="target_owner", **more):
         """The request, the decision, and the first audit record."""
-        decision = {"spec_version": "0.2", "request_id": request["request_id"], "trace_id": TRACE, "span_id": self.span(),
+        decision = {"spec_version": request["spec_version"] if request["spec_version"] == "0.3" else "0.2", "request_id": request["request_id"], "trace_id": TRACE, "span_id": self.span(),
                     "verdict": verdict, "rule": rule, "reason": reason}
         if ask_whom:
             decision |= {"approval_from": ask_whom, "authority": authority}
@@ -52,7 +53,7 @@ class Story:
             decision["approval_ids"] = [approval]
         if reasons:
             decision["executor_reasons"] = reasons
-        decision |= {"policy_version": "policy-12", "decided_at": at}
+        decision |= {"policy_version": "policy-12", "decided_at": at, **more}
         self.lines += [dump(request), dump(decision)]
         both = {"received_at": at, "request": request, "decision": decision}
         if verdict == "allow":
@@ -145,6 +146,86 @@ def other_agent():
     return shared_request(subject="agent:gamma")
 
 
+def pack(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+JWK = {"crv": "P-256", "kty": "EC", "x": pack(hashlib.sha256(b"x").digest()), "y": pack(hashlib.sha256(b"y").digest())}  # not a point on the curve
+
+
+def signed(name, of, *approvals, head=None, proof=None, **claims):
+    """An 0.3 request. The ticket's parts are real, its signature and the proof's are placeholders."""
+    body = {"iss": "https://issuer.example", "aud": "executor", "iat": T0, "exp": T0 + 300, "run_id": "r-7c1e", "subject": "agent:alpha", "subject_kind": "autonomous",
+            "owner": "human:jo", "on_behalf_of": None, "scope": [of["class"]], "cnf": {"jkt": pack(hashlib.sha256(json.dumps(JWK, sort_keys=True, separators=(",", ":")).encode()).digest())}} | claims
+    text = ".".join((pack(dump(head or {"alg": "EdDSA", "kid": "key-1"})), pack(dump(body)), pack(b"sig-placeholder")))
+    return {"spec_version": "0.3", "type": "action", "request_id": name, "trace_id": TRACE, "span_id": "00f067aa0ba902b7", "ticket": text, "command": of,
+            "approvals": list(approvals), "proof": proof or {"alg": "ES256", "jwk": JWK, "signature": "sig-placeholder"}}
+
+
+BOOK = fake_hash("rule book 4")
+RULE = {"book": BOOK, "rule": "restarts"}
+SCORE = {"risk": 18, "proof": "B", "kinds": ["availability"]}
+
+
+def place(number, rule="restarts", day="2026-12-19", book=BOOK):
+    return f"{rule}/{day}/{number}@book-4-{book[7:]}"
+
+
+def by_rule(asked, use, at=T0 + 42, story=None, reasons=("boundary",), **more):
+    story = story or Story("0.3")
+    story.ask(asked, "allow", "elevated.rule", "ticket valid, book 4, rule restarts", at, list(reasons), use, "human:jo", **({"score": SCORE} | more))
+    story.issued(asked, at + 1)
+    story.started(asked, at + 2)
+    story.ran(asked, at + 2, 5)
+    return story
+
+
+def signed_and_ruled():
+    """0.3: a signed ticket, and a rule of the rule book instead of a single approval."""
+    run(signed("req-1", APPLY, approval(APPLY, "a-61", T0 + 10, T0 + 900)), story=Story("0.3")).write("valid/signed-ticket")
+
+    story = by_rule(signed("req-1", RESTART, RULE), place(1))
+    by_rule(signed("req-2", RESTART, RULE), place(2), T0 + 142, story).write("valid/by-rule")
+
+    # The place was taken at 23:59:50, and the decision came at 0:00:05.
+    midnight = (T0 // 86400 + 1) * 86400
+    by_rule(signed("req-1", RESTART, RULE, iat=midnight - 60, exp=midnight + 240), place(3), midnight + 5).write("valid/rule-around-midnight")
+
+    # The rule is there, but this one is too risky for how little is proved. The answer says what would open the way.
+    story = Story("0.3")
+    story.ask(signed("req-1", RESTART, RULE), "defer", "approval.missing", "book 4, rule restarts: risk 52 needs proof B, and there is D", T0 + 42, ["boundary"],
+              ask_whom="human:jo", score={"risk": 52, "proof": "D", "kinds": ["availability"]}, would_allow=["restart one of the three copies first, and watch it for an hour"])
+    story.write("valid/refused-by-rule")
+
+
+def wrong_ticket_or_rule():
+    other = JWK | {"x": pack(hashlib.sha256(b"another").digest())}
+    given = approval(APPLY, "a-61", T0 + 10, T0 + 900)
+    for name, asked in (("ticket-borrowed", signed("req-1", APPLY, given, proof={"alg": "ES256", "jwk": other, "signature": "sig-placeholder"})),
+                        ("ticket-alg-none", signed("req-1", APPLY, given, head={"alg": "none"})),
+                        ("ticket-too-long", signed("req-1", APPLY, given, exp=T0 + 3600)),
+                        ("ticket-without-audience", signed("req-1", APPLY, given, aud="")),
+                        ("ticket-for-two-executors", signed("req-1", APPLY, given, aud=["executor", "executor-2"])),
+                        ("ticket-expired", signed("req-1", APPLY, given, iat=T0 - 600, exp=T0 - 300))):
+        run(asked, story=Story("0.3")).write("invalid/" + name)
+    asked = signed("req-1", APPLY, given)
+    del asked["proof"]
+    run(asked, story=Story("0.3")).write("invalid/ticket-without-proof")
+    # Rules need tickets that somebody signed, so 0.2 has no rules.
+    by_rule(request("req-1", RESTART, RULE), place(1), story=Story()).write("invalid/rule-in-0.2")
+
+    asked = signed("req-1", RESTART, RULE)
+    by_rule(signed("req-2", RESTART, RULE), place(1), T0 + 142, by_rule(asked, place(1))).write("invalid/rule-place-used-twice")
+    by_rule(signed("req-1", RESTART, RULE, approval(RESTART, "a-62", T0 + 10, T0 + 900)), place(1)).write("invalid/rule-beside-an-approval")
+    by_rule(asked, place(1, book=fake_hash("rule book 3"))).write("invalid/rule-of-another-book")
+    by_rule(asked, place(1, rule="merges")).write("invalid/rule-not-the-named-one")
+    by_rule(asked, place(1, day="2026-12-20")).write("invalid/rule-place-of-tomorrow")
+    by_rule(signed("req-1", WIPE, RULE), place(1), reasons=("one_way",)).write("invalid/rule-for-one-way")
+    story = Story("0.3")
+    story.ask(asked, "allow", "elevated.rule", "ticket valid, book 4, rule restarts", T0 + 42, ["boundary"], place(1), "human:jo")
+    story.write("invalid/rule-without-score")
+
+
 def valid():
     asked = apply_request(basis=BASIS)
     run(asked).write("valid/normal-run")
@@ -203,9 +284,11 @@ def valid():
         story.ask(asked, "defer", "approval.missing", why, T0 + 42, ["opt_in"], ask_whom="group:household")
         story.write(f"valid/{name}")
 
+    signed_and_ruled()
+
     # A later version adds a kind. This reader does not know it, keeps the record, and flags it.
     asked = apply_request()
-    story = allowed(asked, version="0.3")
+    story = allowed(asked, version="0.4")
     story.issued(asked, T0 + 43, subject="workload-a", no_lease_reason="federated")
     story.started(asked, T0 + 44)
     story.ran(asked, T0 + 44)
@@ -213,6 +296,8 @@ def valid():
 
 
 def invalid():
+    wrong_ticket_or_rule()
+
     # The second request carries the approval the first one used.
     run(apply_request("req-2"), at=T0 + 142, story=run(apply_request())).write("invalid/approval-used-twice")
 
@@ -227,7 +312,7 @@ def invalid():
     by_policy = approval(APPLY, "a-56", T0 + 10, T0 + 1800, approver={"kind": "policy", "id": "risk-policy", "version": "3"})
     del by_policy["presence"]
     run(request("req-1", APPLY, by_policy)).write("invalid/policy-approval-reserved")
-    asked = apply_request(approver={"kind": "quorum", "id": "council"}) | {"spec_version": "0.3"}
+    asked = apply_request(approver={"kind": "quorum", "id": "council"}) | {"spec_version": "0.4"}
     run(asked).write("invalid/unknown-approver-accepted")
 
     # Approved an hour ago and not expired: fine for a reversible command, not for a one_way one.

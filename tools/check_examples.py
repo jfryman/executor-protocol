@@ -5,10 +5,13 @@ Usage: check_examples.py [FILE...]     without files: check examples/ against ex
 
 This checks messages after the fact. It is not a decision core and not an executor.
 """
+import base64
 import hashlib
 import json
 import pathlib
+import re
 import sys
+import time
 
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
@@ -16,10 +19,10 @@ from referencing import Registry, Resource
 import verify_chain
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCHEMAS = {n: json.loads((ROOT / f"schema/{n}.schema.json").read_text()) for n in ("request", "stop", "decision", "audit")}
+SCHEMAS = {n: json.loads((ROOT / f"schema/{n}.schema.json").read_text()) for n in ("request", "ticket", "stop", "decision", "audit")}
 REGISTRY = Registry().with_resources((s["$id"], Resource.from_contents(s)) for s in SCHEMAS.values())
 PHASES = ["intent", "issued", "started", "finished", "reconciled"]
-MAX_BYTES, FRESH_SECONDS, KNOWN_MINOR = 4096, 900, 2
+MAX_BYTES, FRESH_SECONDS, KNOWN_MINOR, LONGEST_TICKET, LONGEST_WAIT = 4096, 900, 3, 600, 60
 KINDS = {"kind", "presence", "canon", "subject_kind", "phase", "no_lease_reason", "not_run_reason", "recovery", "outcome", "executor_reasons", "authority"}
 
 
@@ -28,6 +31,36 @@ def command_digest(command):
     covered = {k: command[k] for k in ("argv", "class", "preconditions", "target")} | {"canon": "v1"}
     text = json.dumps(covered, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
+
+
+def unpacked(text):
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def ticket_of(request):
+    """What the ticket says, under the names of 0.2. A signed ticket is unpacked; its signature is not checked here."""
+    if not isinstance(request["ticket"], str):
+        return request["ticket"]
+    said = json.loads(unpacked(request["ticket"].split(".")[1]))
+    return said | {"not_before": said.get("iat"), "expires": said.get("exp"), "issuer": said.get("iss")}
+
+
+def signed_ticket_errors(request):
+    """What can be seen of a signed ticket without the issuer's keys."""
+    if not isinstance(request["ticket"], str):
+        return set()
+    head, body = (json.loads(unpacked(part)) for part in request["ticket"].split(".")[:2])
+    errors = schema_errors("ticket", body)[0]
+    if errors:
+        return errors
+    if head.get("alg") != "EdDSA":
+        errors.add("ticket: not signed with the algorithm the spec names")
+    if not 0 < body["exp"] - body["iat"] <= LONGEST_TICKET:
+        errors.add("ticket: lives longer than 600 seconds")
+    jwk = json.dumps(request["proof"]["jwk"], sort_keys=True, separators=(",", ":")).encode()
+    if base64.urlsafe_b64encode(hashlib.sha256(jwk).digest()).rstrip(b"=").decode() != body["cnf"]["jkt"]:
+        errors.add("proof: made with another key than the ticket names")
+    return errors
 
 
 def person_behind(ticket):
@@ -56,19 +89,40 @@ def schema_errors(name, message):
 
 def check_allowed(request, decision):
     """Rules for a request that was allowed. Return (errors, approvals used)."""
-    errors, ticket, command = set(), request["ticket"], request["command"]
+    errors, ticket, command = signed_ticket_errors(request), ticket_of(request), request["command"]
+    if errors:
+        return errors, []
     now = decision["decided_at"]
     if command["digest"] != command_digest(command):
         errors.add("digest: command.digest is not the digest of the command")
     if command["class"] not in ticket["scope"] or not ticket["not_before"] <= now < ticket["expires"]:
         errors.add("ticket: does not cover this class at this time")
     wanted = decision.get("approval_ids", [])
-    approvals = [a for a in request["approvals"] if a["approval_id"] in wanted]
+    named = [a for a in request["approvals"] if "book" in a]
+    if wanted and named:
+        if len(request["approvals"]) != 1:
+            errors.add("rule: something beside it in approvals")
+        return errors | check_rule_use(named, wanted, decision), [{"approval_id": wanted[0].partition("@")[0], "rule": True}]
+    approvals = [a for a in request["approvals"] if a.get("approval_id") in wanted]
     if len(approvals) != len(wanted):
         errors.add("approval: the one used is not in the request")
     for approval in approvals:
         errors |= check_approval(approval, request, decision)
     return errors, approvals
+
+
+def check_rule_use(named, wanted, decision):
+    """One use of a rule of the rule book: a place of the day, in the book and under the rule that the request names."""
+    errors, place = set(), re.fullmatch(r"([a-z][a-z0-9-]*)/(\d{4}-\d{2}-\d{2})/([1-9]\d*)@book-([1-9]\d*)-([0-9a-f]{64})", wanted[0])
+    if len(named) != 1 or len(wanted) != 1 or not place or (place[1], "sha256:" + place[5]) != (named[0]["rule"], named[0]["book"]):
+        errors.add("rule: the use is not of the book and the rule in the request")
+    elif place[2] not in (time.strftime("%Y-%m-%d", time.gmtime(decision["decided_at"] - before)) for before in (0, LONGEST_WAIT)):
+        errors.add("rule: a place of another day")
+    if "one_way" in decision["executor_reasons"]:
+        errors.add("approval: one_way needs a person")
+    if "score" not in decision:
+        errors.add("rule: allowed without a score")
+    return errors
 
 
 def check_approval(approval, request, decision):
@@ -80,7 +134,7 @@ def check_approval(approval, request, decision):
         errors.add("approval: has a kind that counts as missing")
     elif decision["approval_from"] not in (approver["id"], approver.get("member_of")):
         errors.add("approval: not from the owner")
-    if approval["granted_to"] != request["ticket"]["subject"]:
+    if approval["granted_to"] != ticket_of(request)["subject"]:
         errors.add("approval: granted to another agent")
     if covers["digest"] != command_digest(request["command"]):
         errors.add("approval: covers another command")
@@ -120,7 +174,7 @@ def check(path):
             state["phase"] = message.get("phase")
             state["last"] = f"{state['phase']}, outcome unknown" if message.get("outcome") == "unknown" else state["phase"]
     own = [a["approval_id"] for state in seen.values() for a in state.get("approvals", [])
-           if a["approver"]["id"] == state["person"]]
+           if "rule" not in a and a["approver"]["id"] == state["person"]]
     return errors, flags, {rid: state["last"] for rid, state in seen.items()}, own
 
 
@@ -145,7 +199,7 @@ def check_record(record, state, used):
         if schema_errors("request", request)[0]:
             return errors  # reported on the request's own line
         errors, approvals = check_allowed(request, decision)
-        state.update(approvals=approvals, person=person_behind(request["ticket"]), wanted=request["command"]["preconditions"],
+        state.update(approvals=approvals, person=person_behind(ticket_of(request)), wanted=request["command"]["preconditions"],
                      one_way="one_way" in decision["executor_reasons"])
         for approval in approvals:
             if approval["approval_id"] in used:
@@ -156,6 +210,8 @@ def check_record(record, state, used):
         if wanted != [(o["check"], type(o["observed"]), o["observed"]) for o in record["observed"]]:
             errors.add("precondition: started although one was not met")
         for approval in state["approvals"]:
+            if "rule" in approval:
+                continue
             if record["recorded_at"] >= approval["expires"]:
                 errors.add("approval: expired before the start")
             if state["one_way"] and record["recorded_at"] - approval["approved_at"] > FRESH_SECONDS:

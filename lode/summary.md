@@ -16,5 +16,5 @@ Executor Protocol is a public, language-neutral v0 draft describing JSON Lines r
 - Audit: phases intent, issued, started, finished; a crash after the start is `unknown` until a reconciled record; hash chain over the lines as written.
 - Trace correlation: W3C trace and span identifiers.
 - Checked in CI: schemas, cross-record rules, and the chain, on valid and invalid examples.
-- The proved theorems are about the 0.1 decision rules. Nothing 0.2 adds is proved.
+- The proved theorems are about the 0.1 decision rules. Nothing 0.2 or 0.3 adds is proved.
 - No release, signature scheme, or interoperability test suite exists yet. Open questions are in one list at the end of `SPEC.md`.
