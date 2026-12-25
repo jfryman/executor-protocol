@@ -50,6 +50,7 @@ Chosen while drafting, open to review:
 
 - One book instead of single signed rules: a person sees what a change adds to the rest, and an old rule cannot be put back unnoticed.
 - If the newest book is not good, no older one steps in. Otherwise damaging the newest book would bring back what it forbade.
+- Taking a book back leaves a random value, and every later book names all of them (added 2026-12-25). Otherwise a book signed earlier, or one that starts anew, could come into force after the person had taken the rules back. A counter is not enough: its next number is known beforehand.
 - The request names book and rule. So the log says under which text something was allowed or refused, and nobody has to guess which of several rules counted.
 - Counted by the rule's name across books, by UTC day. Two days' places can follow each other around midnight.
 - A signed ticket is a JWS because common issuers can make one. The algorithms are fixed here, not in the ticket.

@@ -212,13 +212,17 @@ In 0.2 one approval is enough, and it may come from the person behind the reques
 A person who owns the platform can say beforehand what needs no approval of its own. They sign rules, not single commands. All rules are in one **rule book**:
 - One text, signed as a whole by a person with `security_key` presence, in a signature context of its own, so that no approval passes for a book and no book for an approval. What the person reads is what
   is signed, or is made from it by a program that they trust, never by the one who proposes it.
-- It has a `version`, counted up, the hash of the book before it, a first day, and the day on which it ends: at its first second, UTC, so that day is not in it.
+- It has a `version`, counted up, the hash of the book before it, a hash that covers everything taken back before it was signed, a first day, and the day on which it ends: at its first second, UTC, so that day is not in it.
 - It says how much **proof** each stretch of **risk** needs, which kinds of risk need more or always a person, and how far directed and autonomous agents may go.
 - Each rule has a name (`[a-z][a-z0-9-]{0,23}`) and says one command class, its targets one by one, the agents, for whom they may act, the preconditions a command must carry, the highest risk, and how many a day. No wildcards.
 - It names by its hash every other file that the scorer reads to weigh a command, for example a list of what each place is. Whoever can change such a file can make any risk smaller.
 
 **In force** is the newest book that a person has not taken back. If its signature is wrong, its days are over, it does not follow the book before it, or a book that was in force
 before is missing or has changed, then no rule counts, and no older book takes its place. No agent puts a book in force. A person can take the newest one back and can stop everything, without an agent.
+
+**Taken back** stays taken back. Taking a book back records a random value of at least 128 bits that did not exist before. Every later book names, under its signature, the book it follows, or that it follows none
+because all were taken back, and a hash over all books taken back so far and their values. A book that does not name exactly what was taken back at that executor does not count. So no signature from before a
+taking back puts a book in force after it.
 
 A request names the book its author has read and the rule it means, in place of an approval:
 ```json
